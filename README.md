@@ -1,24 +1,26 @@
-# ABPS Nandyal — Smart Drainage System (ESP32 Rover)
+# ABPS Nandyal — Smart Drainage System (ESP32)
 
-An ESP32-based smart drainage cleaning rover built with PlatformIO and the Arduino framework. It features a dark-mode Wi-Fi web dashboard, L298N DC motor speed/direction control, a servo-driven debris flipper/lifting arm, HC-SR04 ultrasonic obstacle auto-stop safety, a 16x2 I2C LCD status display, buzzer & Red/Green LED alerts, and timestamped Serial Monitor logging at `115200` baud.
+An ESP32-based automated smart drainage cleaning system built with PlatformIO and the Arduino framework. It uses an HC-SR04 ultrasonic sensor to detect debris, lifts a collection mesh with an L298N + N20 geared motor, flips the debris off with a servo arm, lowers the mesh back down, and provides a Wi-Fi web dashboard, 16x2 I2C LCD live display, buzzer & Red/Green LED alerts, and `115200` baud Serial Monitor logging.
+
+---
+
+## Cleaning Algorithm (Non-Blocking State Machine)
+
+1. **Monitoring (`IDLE`):** Polls the HC-SR04 every `150 ms` (`30 ms` timeout) and displays `"System Active"` and live distance on the 16x2 LCD with the Green LED solid.
+2. **Debris Detection (`DEBRIS_DETECTED`):** When an object is detected within `15 cm` (or triggered manually via the web dashboard), the LCD shows `"Debris Detected!"`, the Red LED blinks rapidly, and the buzzer sounds an alert.
+3. **Raise Mesh (`RISING_UP`):** Runs the N20 motor **UP** for `3 s` (`moveMotorUp`) while displaying `"Rising up..."` on the LCD and blinking the status LEDs.
+4. **Flip Mesh (`FLIPPING_MESH` → `SERVO_HOME`):** Stops the lifting motor, rotates the servo to `180°` for `1.5 s` (`"Flipping mesh"`), then returns it to `0°` (`1 s`) with buzzer and alternating Red/Green LED alerts.
+5. **Lower Mesh (`LOWERING_MESH` → `COMPLETE`):** Runs the N20 motor **DOWN** for `3 s` (`moveMotorDown`, `"Lowering mesh"`), stops the motor, sounds a completion chime, and returns to `IDLE`.
 
 ---
 
 ## Features
 
-- **Web Dashboard (`Port 9080`):** Mobile-friendly dark-mode control panel for driving (`FORWARD`, `STOP`, `BACKWARD`), PWM speed slider (`100–255`), debris flipper arm (`0°` / `45°`), live ultrasonic distance telemetry, and obstacle warning banner.
-- **16x2 I2C LCD Status Display:**
-  - Startup welcome screen (`ABPS Nandyal` / `Smart Drainage System`) and Wi-Fi IP display.
-  - Auto-detects I2C address (`0x27` primary, `0x3F` fallback) on boot.
-  - Live telemetry showing ultrasonic distance (`cm` / `OUT RNG`), system status (`READY`, `MOVING`, `REVERS`, `FLIP!`, `HOME`, `OBST!`, `OFFLN`), motor state (`FWD` / `REV` / `STP` / `BLK`), PWM speed, and servo angle.
-- **Ultrasonic Safety Interlock:** Polls the HC-SR04 every `80 ms` and automatically stops forward motion (and blocks new forward commands) if an obstacle is detected within `2.0 – 10.0 cm`. Reverse remains active for safe retreat.
-- **Buzzer & Red/Green LED Alerts (Non-blocking):**
-  - **System Ready:** Solid Green LED (heartbeat pulse when running in offline mode without Wi-Fi).
-  - **Drive Motor Active:** Confirmation beep + blinking Green LED.
-  - **Servo Flipper / Lifting Arm:** Distinct alert beeps + alternating Red/Green LED flash on lift/flip (`> 0°`) and return home (`0°`).
-  - **Obstacle Auto-Stop / Errors:** Urgent multi-beep alarm + rapid Red LED blink.
-- **Serial Monitor Diagnostics (`115200` baud):** Timestamped `[INFO]`, `[WARN]`, and `[ERROR]` logs covering boot init, I2C bus scan, Wi-Fi status, HTTP requests/errors (`400`/`404`), sensor transitions, safety triggers, and a periodic `3 s` telemetry summary.
-- **Offline Fallback:** If Wi-Fi fails to connect within `15 s`, the rover logs an error and continues operating locally with the LCD, ultrasonic safety interlock, buzzer, and LEDs active.
+- **16x2 I2C LCD Display:** Startup welcome screen (`ABPS NANDYAL` → `Smart Drainage System`), Wi-Fi IP display, auto-detection of `0x27` / `0x3F`, and flicker-free live stage & distance updates.
+- **Buzzer & Red/Green LEDs:** Non-blocking audio/visual alerts for startup, Wi-Fi status, debris detection, motor lift/lower, servo flip/home, and HTTP/system errors.
+- **Web Dashboard (`Port 9080`):** Trigger a full clean cycle (`UP → FLIP → DOWN`), toggle Auto-Clean mode (`ON`/`OFF`), Emergency Stop, manual Lift Up / Lower Down, PWM speed slider (`100–255`), and manual Servo Home/Flip (`0°` / `180°`).
+- **Serial Monitor Logging (`115200` baud):** Timestamped `[INFO]`, `[WARN]`, and `[ERROR]` logs for boot init, I2C bus scan, Wi-Fi state, HTTP requests/errors (`400`/`404`/`409`), sensor transitions, cycle stages, and a `3 s` `[STAT]` summary.
+- **Offline Fallback:** If Wi-Fi fails to connect within `15 s`, the system continues operating locally with the LCD, ultrasonic auto-cleaning, buzzer, and LEDs.
 
 ---
 
@@ -37,17 +39,17 @@ An ESP32-based smart drainage cleaning rover built with PlatformIO and the Ardui
 ### ESP32 Pinout (`esp32dev`)
 | Component | Pin | ESP32 GPIO | Notes |
 |---|---|---|---|
-| **L298N Motor Driver** | `ENA` | `GPIO 14` | PWM Speed Control (remove ENA jumper on L298N) |
-| | `IN1` | `GPIO 27` | Motor direction A |
-| | `IN2` | `GPIO 26` | Motor direction B |
-| **Servo Flipper Arm** | `Signal` | `GPIO 32` | 50 Hz PWM (`500–2400 µs`), boots at `0°` |
-| **HC-SR04 Ultrasonic** | `TRIG` | `GPIO 18` | Trigger output |
-| | `ECHO` | `GPIO 19` | Use a `1k + 2k Ω` voltage divider to step 5V down to 3.3V |
+| **HC-SR04 Ultrasonic** | `TRIG` | `GPIO 5` | Trigger output |
+| | `ECHO` | `GPIO 18` | Use a `1k + 2k Ω` voltage divider to step 5V down to 3.3V |
+| **Servo Mesh Flipper** | `Signal` | `GPIO 13` | 50 Hz PWM (`500–2400 µs`), boots at `0°` |
+| **L298N Lifting Motor** | `ENA` | `GPIO 23` | PWM Speed Control (remove ENA jumper on L298N) |
+| | `IN1` | `GPIO 19` | Motor direction UP |
+| | `IN2` | `GPIO 4` | Motor direction DOWN (`GPIO 21` reserved for I2C SDA) |
 | **16x2 I2C LCD** | `SDA` | `GPIO 21` | Default I2C SDA (`0x27` / `0x3F`) |
 | | `SCL` | `GPIO 22` | Default I2C SCL |
 | **Buzzer** | `(+)` | `GPIO 25` | Active buzzer by default (`BUZZER_PASSIVE = false`) |
-| **Red Status LED** | `Anode (+)` | `GPIO 33` | Connect through a `220–330 Ω` resistor |
-| **Green Status LED** | `Anode (+)` | `GPIO 23` | Connect through a `220–330 Ω` resistor |
+| **Red Status LED** | `Anode (+)` | `GPIO 26` | Connect through a `220–330 Ω` resistor |
+| **Green Status LED** | `Anode (+)` | `GPIO 27` | Connect through a `220–330 Ω` resistor |
 
 All pin numbers are defined in the `USER PIN CONFIGURATION` section of [src/main.cpp](src/main.cpp).
 
@@ -79,7 +81,7 @@ pio run --target upload
 pio device monitor -b 115200
 ```
 
-Once booted, the LCD and Serial Monitor will display the assigned IP address (e.g., `http://<ESP32_IP>:9080/`). Open that URL in any browser on the same network to control the rover.
+Once booted, the LCD and Serial Monitor will display the assigned IP address (e.g., `http://<ESP32_IP>:9080/`). Open that URL in any browser on the same network to monitor and control the system.
 
 ---
 
@@ -88,10 +90,12 @@ Once booted, the LCD and Serial Monitor will display the assigned IP address (e.
 | Method & Path | Description |
 |---|---|
 | `GET /` | Serves the web control dashboard |
-| `GET /distance` | Returns JSON telemetry (`dist`, `motor`, `speed`, `servo`, `autostop`) |
-| `GET /motor?dir=forward\|backward\|stop` | Controls drive motor direction |
+| `GET /distance` | Returns JSON telemetry (`dist`, `motor`, `speed`, `servo`, `cycle`, `auto`, `debris`) |
+| `GET /cycle` | Starts the automated cleaning cycle (`UP → FLIP → DOWN`) |
+| `GET /mode?auto=1\|0` | Enables or disables automatic ultrasonic cycle triggering |
+| `GET /motor?dir=up\|down\|stop` | Manual lift/lower control or emergency stop |
 | `GET /speed?val=0..255` | Sets motor PWM duty cycle |
-| `GET /servo?angle=0..180` | Sets servo flipper arm angle |
+| `GET /servo?angle=0..180` | Manual servo angle control (when `IDLE`) |
 
 ---
 

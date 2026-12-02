@@ -1,11 +1,11 @@
 /*
 ================================================================================
-                ABPS NANDYAL - SMART DRAINAGE SYSTEM - ESP32 ROVER
+                ABPS NANDYAL - SMART DRAINAGE SYSTEM (ESP32)
                            WIRING & CONNECTION GUIDE
 ================================================================================
   IMPORTANT:
   - All pin numbers are defined in the "USER PIN CONFIGURATION" section below.
-  - Change the GPIO numbers there if your physical wiring differs.
+  - Wi-Fi credentials are stored in "include/secrets.h".
   - Make sure ALL components share a COMMON GROUND (GND).
 
   1. POWER DISTRIBUTION (12V Battery + LM2596 Buck Converter)
@@ -19,23 +19,23 @@
      - LM2596 (-Vout)  ---> Common GND (ESP32, L298N, Servo, HC-SR04, LCD,
                             Buzzer, Red LED, Green LED)
 
-  2. L298N MOTOR DRIVER & N20 GEARED MOTOR
+  2. L298N MOTOR DRIVER & N20 MESH LIFTING MOTOR
      - L298N OUT1      ---> N20 Motor Terminal (+)
      - L298N OUT2      ---> N20 Motor Terminal (-)
-     - L298N ENA       ---> ESP32 PIN_MOTOR_ENA (Remove ENA jumper on L298N)
-     - L298N IN1       ---> ESP32 PIN_MOTOR_IN1
-     - L298N IN2       ---> ESP32 PIN_MOTOR_IN2
+     - L298N ENA       ---> ESP32 PIN_MOTOR_ENA (GPIO 23 - PWM Speed Control)
+     - L298N IN1       ---> ESP32 PIN_MOTOR_IN1 (GPIO 19)
+     - L298N IN2       ---> ESP32 PIN_MOTOR_IN2 (GPIO 4)  [GPIO 21 reserved for I2C SDA]
 
-  3. SERVO FLIPPER / LIFTING ARM
-     - Servo Signal    ---> ESP32 PIN_SERVO
+  3. SERVO MESH FLIPPER ARM
+     - Servo Signal    ---> ESP32 PIN_SERVO (GPIO 13)
      - Servo VCC       ---> 5V (from LM2596 +Vout)
      - Servo GND       ---> Common GND
 
   4. HC-SR04 ULTRASONIC SENSOR
      - HC-SR04 VCC     ---> 5V (from LM2596 +Vout)
      - HC-SR04 GND     ---> Common GND
-     - HC-SR04 TRIG    ---> ESP32 PIN_TRIG
-     - HC-SR04 ECHO    ---> ESP32 PIN_ECHO
+     - HC-SR04 TRIG    ---> ESP32 PIN_TRIG (GPIO 5)
+     - HC-SR04 ECHO    ---> ESP32 PIN_ECHO (GPIO 18)
        *TIP: ESP32 GPIOs are 3.3V logic. Use a voltage divider (1k + 2k ohm)
              on ECHO to protect the ESP32 pin from 5V.
 
@@ -51,8 +51,8 @@
        *Set BUZZER_PASSIVE to true if using a passive piezo buzzer.
 
   7. STATUS LEDs (RED & GREEN)
-     - Red LED Anode (+ via 220-330 ohm resistor)   ---> ESP32 PIN_LED_RED (GPIO 33)
-     - Green LED Anode (+ via 220-330 ohm resistor) ---> ESP32 PIN_LED_GREEN (GPIO 23)
+     - Red LED Anode (+ via 220-330 ohm resistor)   ---> ESP32 PIN_LED_RED (GPIO 26)
+     - Green LED Anode (+ via 220-330 ohm resistor) ---> ESP32 PIN_LED_GREEN (GPIO 27)
      - LED Cathodes (-)                             ---> Common GND
 ================================================================================
 */
@@ -70,83 +70,123 @@
 // ============================================================================
 const char* WIFI_SSID     = SECRET_WIFI_SSID;
 const char* WIFI_PASSWORD = SECRET_WIFI_PASSWORD;
-const uint16_t SERVER_PORT = 9080;                 // <-- Custom Port (e.g., 8080 or 80)
+const uint16_t SERVER_PORT = 9080;
 const unsigned long WIFI_CONNECT_TIMEOUT_MS = 15000;
 
 // ============================================================================
 //                USER PIN CONFIGURATION (CHANGE PINS HERE)
 // ============================================================================
-// Note: These are easily editable; update them to match your actual wiring.
-#define PIN_MOTOR_ENA   14   // L298N ENA (PWM Speed Control)
-#define PIN_MOTOR_IN1   27   // L298N IN1
-#define PIN_MOTOR_IN2   26   // L298N IN2
+// Ultrasonic Sensor Pins
+#define PIN_TRIG        5    // HC-SR04 Trigger
+#define PIN_ECHO        18   // HC-SR04 Echo
 
-#define PIN_SERVO       32   // Servo Flipper / Lift Signal
+// Servo Motor Pin (Mesh Flipper)
+#define PIN_SERVO       13   // Trash/Mesh Flipper Servo Signal
 
-#define PIN_TRIG        18   // HC-SR04 Trigger
-#define PIN_ECHO        19   // HC-SR04 Echo
+// L298N Motor Driver Pins (N20 Mesh Lifting Motor)
+#define PIN_MOTOR_ENA   23   // L298N ENA (PWM Speed Control)
+#define PIN_MOTOR_IN1   19   // L298N IN1
+#define PIN_MOTOR_IN2   4    // L298N IN2 (GPIO 21 is reserved for I2C SDA)
 
+// I2C LCD Pins
 #define PIN_I2C_SDA     21   // I2C LCD SDA
 #define PIN_I2C_SCL     22   // I2C LCD SCL
 
+// Buzzer & Status LEDs
 #define PIN_BUZZER      25   // Buzzer (+)
-#define PIN_LED_RED     33   // Red Status / Alert LED
-#define PIN_LED_GREEN   23   // Green Status / Ready LED
+#define PIN_LED_RED     26   // Red Alert / Active LED
+#define PIN_LED_GREEN   27   // Green Ready / Motor LED
 
 // ============================================================================
 //                      SYSTEM CONSTANTS & PARAMETERS
 // ============================================================================
-const uint32_t SERIAL_BAUD    = 115200;
+const uint32_t SERIAL_BAUD          = 115200;
 
-const uint8_t LCD_I2C_ADDR          = 0x27;  // Primary I2C address
-const uint8_t LCD_I2C_FALLBACK_ADDR = 0x3F;  // Common alternate address
+const uint8_t LCD_I2C_ADDR          = 0x27;   // Primary I2C address
+const uint8_t LCD_I2C_FALLBACK_ADDR = 0x3F;   // Alternate I2C address
 const uint8_t LCD_COLS              = 16;
 const uint8_t LCD_ROWS              = 2;
 
-const bool BUZZER_PASSIVE     = false;  // false = active buzzer (HIGH/LOW), true = passive (tone)
+const bool BUZZER_PASSIVE           = false;  // false = active buzzer, true = passive piezo
 
-const int PWM_FREQ            = 1000;   // 1000 Hz PWM for L298N
-const int PWM_RESOLUTION      = 8;      // 8-bit (0-255)
-const int PWM_CHANNEL         = 2;      // Use channel 2 to avoid Servo Timer 0
+const int PWM_FREQ                  = 1000;   // 1000 Hz PWM for L298N
+const int PWM_RESOLUTION            = 8;      // 8-bit (0-255)
+const int PWM_CHANNEL               = 2;      // Channel 2 avoids Servo Timer 0
 
-const unsigned long SENSOR_INTERVAL_MS   = 80;     // ~12.5 Hz polling
-const unsigned long ECHO_TIMEOUT_US      = 25000;  // 25 ms timeout -> returns 999.0 cm
-const unsigned long LCD_REFRESH_MS       = 200;    // 5 Hz LCD update
-const unsigned long TELEMETRY_LOG_MS     = 3000;   // Periodic Serial telemetry log
+// Ultrasonic & Cycle Timing Parameters
+const float DISTANCE_THRESHOLD_CM   = 15.0;   // Trigger cleaning when debris < 15 cm
+const unsigned long SENSOR_INTERVAL_MS  = 150;    // Ultrasonic polling interval
+const unsigned long ECHO_TIMEOUT_US     = 30000;  // 30 ms timeout -> returns 999.0 cm
 
-const float AUTO_STOP_MIN_CM  = 2.0;
-const float AUTO_STOP_MAX_CM  = 10.0;
+const unsigned long DETECT_HOLD_MS      = 1000;   // Pause showing "Debris Detected!"
+const unsigned long LIFT_DURATION_MS    = 3000;   // Raise mesh duration
+const unsigned long FLIP_HOLD_MS        = 1500;   // Hold servo at flip angle
+const unsigned long SERVO_RETURN_MS     = 1000;   // Wait for servo return to 0 deg
+const unsigned long LOWER_DURATION_MS   = 3000;   // Lower mesh duration
+const unsigned long CYCLE_COOLDOWN_MS   = 1500;   // Cooldown before re-triggering
 
-const int SERVO_MIN_US        = 500;
-const int SERVO_MAX_US        = 2400;
-const int SERVO_HOME_ANGLE    = 0;      // Back (0 deg)
+const unsigned long LCD_REFRESH_MS      = 200;    // 5 Hz flicker-free LCD refresh
+const unsigned long TELEMETRY_LOG_MS    = 3000;   // Periodic Serial status snapshot
+
+const int SERVO_MIN_US              = 500;
+const int SERVO_MAX_US              = 2400;
+const int SERVO_HOME_ANGLE          = 0;      // Flat / resting position
+const int SERVO_FLIP_ANGLE          = 180;    // Flip angle
+
+// ============================================================================
+//                         CLEANING CYCLE STATE MACHINE
+// ============================================================================
+enum CycleState {
+  CYCLE_IDLE,
+  CYCLE_DEBRIS_DETECTED,
+  CYCLE_RAISING,
+  CYCLE_FLIPPING,
+  CYCLE_SERVO_HOME,
+  CYCLE_LOWERING,
+  CYCLE_COMPLETE
+};
+
+const char* cycleStateName(CycleState s) {
+  switch (s) {
+    case CYCLE_IDLE:            return "IDLE";
+    case CYCLE_DEBRIS_DETECTED: return "DEBRIS_DETECTED";
+    case CYCLE_RAISING:         return "RISING_UP";
+    case CYCLE_FLIPPING:        return "FLIPPING_MESH";
+    case CYCLE_SERVO_HOME:      return "SERVO_HOME";
+    case CYCLE_LOWERING:        return "LOWERING_MESH";
+    case CYCLE_COMPLETE:        return "COMPLETE";
+    default:                    return "UNKNOWN";
+  }
+}
 
 // ============================================================================
 //                           GLOBAL STATE VARIABLES
 // ============================================================================
 WebServer server(SERVER_PORT);
-Servo flipperServo;
+Servo trashServo;
 LiquidCrystal_I2C* lcd = nullptr;
 bool lcdReady = false;
 
-int currentSpeed      = 200;       // Default cruising speed (100 - 255)
-int currentServoAngle = SERVO_HOME_ANGLE;
-String motorState     = "stop";    // "forward", "backward", "stop"
-float currentDistance = 999.0;     // Latest ultrasonic reading in cm
-bool autoStopped      = false;     // True when 10 cm safety interlock triggers
-bool obstacleNear     = false;     // True when obstacle is within 2.0 - 10.0 cm
-bool sensorTimedOut   = false;     // Tracks transition into ultrasonic timeout
-bool wifiConnected    = false;
+CycleState cycleState   = CYCLE_IDLE;
+unsigned long stageStartedMs = 0;
+unsigned long lastCycleEndMs = 0;
+
+bool autoCleanEnabled   = true;       // Automatic ultrasonic trigger enabled
+int currentSpeed        = 200;        // Default motor PWM speed (0 - 255)
+int currentServoAngle   = SERVO_HOME_ANGLE;
+String motorState       = "stop";     // "up", "down", "stop"
+float currentDistance   = 999.0;      // Latest ultrasonic reading in cm
+bool debrisInRange      = false;      // True when 0 < dist < DISTANCE_THRESHOLD_CM
+bool sensorTimedOut     = false;      // Tracks ultrasonic timeout transitions
+bool wifiConnected      = false;
 
 unsigned long lastSensorRead   = 0;
 unsigned long lastLcdUpdate    = 0;
 unsigned long lastTelemetryLog = 0;
 
-// LCD state & temporary event banner
+// LCD shadow buffer (prevents flicker)
 char lastLcdLine0[17] = "";
 char lastLcdLine1[17] = "";
-String lcdTempStatus  = "";
-unsigned long lcdTempStatusUntil = 0;
 
 // Non-blocking Buzzer sequencer state
 uint8_t buzzRemaining     = 0;
@@ -156,7 +196,7 @@ uint16_t buzzFreqHz       = 2000;
 bool buzzPinHigh          = false;
 unsigned long buzzTimerMs = 0;
 
-// Non-blocking LED alert windows
+// Momentary LED alert windows
 unsigned long servoAlertUntil = 0;
 unsigned long errorAlertUntil = 0;
 
@@ -248,28 +288,32 @@ void updateStatusLEDs() {
   bool redOn = false;
   bool greenOn = false;
 
-  if (obstacleNear || autoStopped) {
-    // Priority 1: Safety / obstacle alert -> Red blinks rapidly if auto-stopped, solid if idle near obstacle
-    redOn = autoStopped ? ((now / 150) % 2 == 0) : true;
-    greenOn = false;
-  } else if (now < errorAlertUntil) {
-    // Priority 2: Error / warning flash -> Red blinks
+  if (now < errorAlertUntil) {
+    // Error / invalid command -> Red rapid blink
     redOn = ((now / 120) % 2 == 0);
     greenOn = false;
-  } else if (now < servoAlertUntil) {
-    // Priority 3: Servo / flipper lift action -> Alternating Red & Green
+  } else if (cycleState == CYCLE_DEBRIS_DETECTED) {
+    // Debris detected alert -> Red rapid blink
+    redOn = ((now / 140) % 2 == 0);
+    greenOn = false;
+  } else if (cycleState == CYCLE_FLIPPING || cycleState == CYCLE_SERVO_HOME || now < servoAlertUntil) {
+    // Servo flipping/homing -> Alternating Red & Green
     bool phase = ((now / 100) % 2 == 0);
     redOn = phase;
     greenOn = !phase;
-  } else if (motorState == "forward" || motorState == "backward") {
-    // Priority 4: Drive motor active -> Green blinks steadily
-    redOn = false;
-    greenOn = ((now / 250) % 2 == 0);
+  } else if (cycleState == CYCLE_RAISING || cycleState == CYCLE_LOWERING || motorState != "stop") {
+    // Lifting motor moving UP or DOWN -> Red caution ON + Green blinking
+    redOn = true;
+    greenOn = ((now / 200) % 2 == 0);
+  } else if (debrisInRange) {
+    // Manual mode with debris present -> Red steady, Green off
+    redOn = true;
+    greenOn = false;
   } else {
-    // Priority 5: System ready / idle
+    // System Active / Ready
     redOn = false;
     if (wifiConnected) {
-      greenOn = true;  // Solid Green = Ready & Connected
+      greenOn = true;  // Solid Green = Connected & Ready
     } else {
       // Heartbeat pulse when running offline without Wi-Fi
       greenOn = ((now % 1000) < 200);
@@ -301,11 +345,6 @@ void lcdWriteLines(const char* line0, const char* line1) {
     lcd->print(buf1);
     strncpy(lastLcdLine1, buf1, 17);
   }
-}
-
-void setLcdTempStatus(const String& status, unsigned long durationMs) {
-  lcdTempStatus = status;
-  lcdTempStatusUntil = millis() + durationMs;
 }
 
 void initLCD() {
@@ -360,15 +399,18 @@ void initLCD() {
 
 void showWelcomeScreen() {
   logMsg(LOG_INFO, "BOOT", "================================================");
-  logMsg(LOG_INFO, "BOOT", "   ABPS Nandyal Smart Drainage System");
+  logMsg(LOG_INFO, "BOOT", "   ABPS NANDYAL - Smart Drainage System");
   logMsg(LOG_INFO, "BOOT", "================================================");
 
   if (!lcdReady) return;
 
-  lcdWriteLines("  ABPS Nandyal  ", " Smart Drainage ");
+  // Screen 1: Institution Name
+  lcdWriteLines("  ABPS NANDYAL  ", "                ");
   delay(2000);
-  lcdWriteLines(" Smart Drainage ", "     System     ");
-  delay(1500);
+
+  // Screen 2: Project Title across two lines
+  lcdWriteLines("Smart Drainage  ", "System          ");
+  delay(2500);
 }
 
 void updateLCD() {
@@ -378,51 +420,72 @@ void updateLCD() {
   if (now - lastLcdUpdate < LCD_REFRESH_MS) return;
   lastLcdUpdate = now;
 
-  // Determine 6-char status label for Line 0
-  String statusLabel;
-  if (autoStopped) {
-    statusLabel = "OBST! ";
-  } else if (obstacleNear) {
-    statusLabel = "WARN! ";
-  } else if (now < lcdTempStatusUntil && lcdTempStatus.length() > 0) {
-    statusLabel = lcdTempStatus;
-  } else if (motorState == "forward") {
-    statusLabel = "MOVING";
-  } else if (motorState == "backward") {
-    statusLabel = "REVERS";
-  } else if (!wifiConnected) {
-    statusLabel = "OFFLN ";
-  } else {
-    statusLabel = "READY ";
-  }
-
   char line0[17];
-  if (autoStopped && ((now / 1000) % 2 == 1)) {
-    // Alternate Line 0 every second during auto-stop so the alert is unmistakable
-    snprintf(line0, sizeof(line0), "!AUTO-STOP <10cm");
-  } else if (currentDistance >= 999.0f) {
-    snprintf(line0, sizeof(line0), "D:OUT RNG %-6.6s", statusLabel.c_str());
-  } else {
-    snprintf(line0, sizeof(line0), "D:%5.1fcm %-6.6s", currentDistance, statusLabel.c_str());
-  }
-
-  const char* motorTag = "STP";
-  if (autoStopped) {
-    motorTag = "BLK";
-  } else if (motorState == "forward") {
-    motorTag = "FWD";
-  } else if (motorState == "backward") {
-    motorTag = "REV";
-  }
-
   char line1[17];
-  snprintf(line1, sizeof(line1), "M:%-3s %3d SV:%3d", motorTag, currentSpeed, currentServoAngle);
+
+  switch (cycleState) {
+    case CYCLE_DEBRIS_DETECTED:
+      snprintf(line0, sizeof(line0), "Debris Detected!");
+      if (currentDistance >= 999.0f) {
+        snprintf(line1, sizeof(line1), "Manual Trigger  ");
+      } else {
+        snprintf(line1, sizeof(line1), "Dist: %5.1f cm  ", currentDistance);
+      }
+      break;
+
+    case CYCLE_RAISING:
+      snprintf(line0, sizeof(line0), "Status:         ");
+      snprintf(line1, sizeof(line1), "Rising up...    ");
+      break;
+
+    case CYCLE_FLIPPING:
+      snprintf(line0, sizeof(line0), "Status:         ");
+      snprintf(line1, sizeof(line1), "Flipping mesh   ");
+      break;
+
+    case CYCLE_SERVO_HOME:
+      snprintf(line0, sizeof(line0), "Status:         ");
+      snprintf(line1, sizeof(line1), "Homing servo... ");
+      break;
+
+    case CYCLE_LOWERING:
+      snprintf(line0, sizeof(line0), "Status:         ");
+      snprintf(line1, sizeof(line1), "Lowering mesh   ");
+      break;
+
+    case CYCLE_COMPLETE:
+      snprintf(line0, sizeof(line0), "Cycle Complete! ");
+      snprintf(line1, sizeof(line1), "Mesh Ready      ");
+      break;
+
+    case CYCLE_IDLE:
+    default: {
+      if (motorState != "stop") {
+        // Show active manual motor motion + distance
+        snprintf(line0, sizeof(line0), "Manual M:%-4s%3d",
+                 (motorState == "up") ? "UP" : "DOWN", currentSpeed);
+      } else if (!autoCleanEnabled) {
+        snprintf(line0, sizeof(line0), "Manual Mode     ");
+      } else if (!wifiConnected) {
+        snprintf(line0, sizeof(line0), "Sys Active OFFLN");
+      } else {
+        snprintf(line0, sizeof(line0), "System Active   ");
+      }
+
+      if (currentDistance >= 999.0f) {
+        snprintf(line1, sizeof(line1), "Dist: OUT RNG   ");
+      } else {
+        snprintf(line1, sizeof(line1), "Dist: %5.1f cm  ", currentDistance);
+      }
+      break;
+    }
+  }
 
   lcdWriteLines(line0, line1);
 }
 
 // ============================================================================
-//                           MOTOR CONTROL HELPERS
+//                    L298N & N20 MESH LIFTING MOTOR HELPERS
 // ============================================================================
 void writeMotorPWM(int dutyCycle) {
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
@@ -432,54 +495,128 @@ void writeMotorPWM(int dutyCycle) {
 #endif
 }
 
-void stopMotor(bool fromUser = false) {
-  String prevState = motorState;
+void moveMotorUp(int speed) {
+  digitalWrite(PIN_MOTOR_IN1, HIGH);
+  digitalWrite(PIN_MOTOR_IN2, LOW);
+  writeMotorPWM(speed);
+  motorState = "up";
+}
+
+void moveMotorDown(int speed) {
+  digitalWrite(PIN_MOTOR_IN1, LOW);
+  digitalWrite(PIN_MOTOR_IN2, HIGH);
+  writeMotorPWM(speed);
+  motorState = "down";
+}
+
+void stopMotor() {
   digitalWrite(PIN_MOTOR_IN1, LOW);
   digitalWrite(PIN_MOTOR_IN2, LOW);
   writeMotorPWM(0);
   motorState = "stop";
-
-  if (fromUser && prevState != "stop") {
-    logMsg(LOG_INFO, "MOTOR", "Motor STOPPED.");
-    triggerBuzzerPattern(1, 60, 0, 1200);
-    setLcdTempStatus("STOP  ", 900);
-  }
 }
 
-void moveForward() {
-  // Block forward motion if an obstacle is within 2.0 - 10.0 cm
-  if (currentDistance >= AUTO_STOP_MIN_CM && currentDistance <= AUTO_STOP_MAX_CM) {
-    stopMotor();
-    autoStopped = true;
-    errorAlertUntil = millis() + 1200;
-    triggerBuzzerPattern(3, 140, 90, 2800);
-    setLcdTempStatus("BLOCKD", 1500);
-    logMsg(LOG_WARN, "SAFE", "Forward blocked! Obstacle at " + String(currentDistance, 1) + " cm.");
+// ============================================================================
+//                      CLEANING CYCLE STATE MACHINE
+// ============================================================================
+void startCleaningCycle(const char* source) {
+  if (cycleState != CYCLE_IDLE) {
+    logMsg(LOG_WARN, "CYCLE", String("Ignored start from ") + source + "; cycle already active (" + cycleStateName(cycleState) + ").");
     return;
   }
 
-  autoStopped = false;
-  digitalWrite(PIN_MOTOR_IN1, HIGH);
-  digitalWrite(PIN_MOTOR_IN2, LOW);
-  writeMotorPWM(currentSpeed);
-  motorState = "forward";
+  cycleState = CYCLE_DEBRIS_DETECTED;
+  stageStartedMs = millis();
 
-  triggerBuzzerPattern(1, 90, 0, 1800);
-  setLcdTempStatus("FWD   ", 800);
-  logMsg(LOG_INFO, "MOTOR", "Moving FORWARD at PWM speed " + String(currentSpeed));
+  triggerBuzzerPattern(3, 130, 80, 2600);
+  logMsg(LOG_WARN, "CYCLE", String("Debris Detected [") + source + "] at " + String(currentDistance, 1) + " cm! Starting cleaning cycle.");
 }
 
-void moveBackward() {
-  // Reverse always remains active for safe retreat
-  autoStopped = false;
-  digitalWrite(PIN_MOTOR_IN1, LOW);
-  digitalWrite(PIN_MOTOR_IN2, HIGH);
-  writeMotorPWM(currentSpeed);
-  motorState = "backward";
+void abortCleaningCycle(const char* reason) {
+  stopMotor();
+  currentServoAngle = SERVO_HOME_ANGLE;
+  trashServo.write(currentServoAngle);
+  cycleState = CYCLE_IDLE;
+  lastCycleEndMs = millis();
 
-  triggerBuzzerPattern(1, 90, 0, 1500);
-  setLcdTempStatus("REV   ", 800);
-  logMsg(LOG_INFO, "MOTOR", "Moving BACKWARD at PWM speed " + String(currentSpeed));
+  errorAlertUntil = millis() + 800;
+  triggerBuzzerPattern(2, 160, 80, 1000);
+  logMsg(LOG_WARN, "CYCLE", String("Cleaning cycle aborted: ") + reason);
+}
+
+void updateCleaningCycle() {
+  unsigned long now = millis();
+  unsigned long elapsed = now - stageStartedMs;
+
+  switch (cycleState) {
+    case CYCLE_IDLE:
+      break;
+
+    case CYCLE_DEBRIS_DETECTED:
+      if (elapsed >= DETECT_HOLD_MS) {
+        // Step 1: Raise up the mesh
+        cycleState = CYCLE_RAISING;
+        stageStartedMs = now;
+        moveMotorUp(currentSpeed);
+        triggerBuzzerPattern(2, 90, 60, 1900);
+        logMsg(LOG_INFO, "CYCLE", "Step 1: Raising mesh (Motor UP, PWM=" + String(currentSpeed) + ").");
+      }
+      break;
+
+    case CYCLE_RAISING:
+      if (elapsed >= LIFT_DURATION_MS) {
+        stopMotor();
+        // Step 2: Flip the mesh using servo
+        cycleState = CYCLE_FLIPPING;
+        stageStartedMs = now;
+        currentServoAngle = SERVO_FLIP_ANGLE;
+        trashServo.write(currentServoAngle);
+        servoAlertUntil = now + 700;
+        triggerBuzzerPattern(2, 110, 70, 2400);
+        logMsg(LOG_INFO, "CYCLE", "Step 2: Flipping mesh (Servo -> " + String(SERVO_FLIP_ANGLE) + " deg).");
+      }
+      break;
+
+    case CYCLE_FLIPPING:
+      if (elapsed >= FLIP_HOLD_MS) {
+        cycleState = CYCLE_SERVO_HOME;
+        stageStartedMs = now;
+        currentServoAngle = SERVO_HOME_ANGLE;
+        trashServo.write(currentServoAngle);
+        servoAlertUntil = now + 500;
+        triggerBuzzerPattern(1, 80, 0, 1600);
+        logMsg(LOG_INFO, "CYCLE", "Step 2b: Returning servo to home (" + String(SERVO_HOME_ANGLE) + " deg).");
+      }
+      break;
+
+    case CYCLE_SERVO_HOME:
+      if (elapsed >= SERVO_RETURN_MS) {
+        // Step 3: Lower the mesh back down
+        cycleState = CYCLE_LOWERING;
+        stageStartedMs = now;
+        moveMotorDown(currentSpeed);
+        triggerBuzzerPattern(1, 100, 0, 1500);
+        logMsg(LOG_INFO, "CYCLE", "Step 3: Lowering mesh (Motor DOWN, PWM=" + String(currentSpeed) + ").");
+      }
+      break;
+
+    case CYCLE_LOWERING:
+      if (elapsed >= LOWER_DURATION_MS) {
+        stopMotor();
+        cycleState = CYCLE_COMPLETE;
+        stageStartedMs = now;
+        triggerBuzzerPattern(2, 80, 70, 2200);
+        logMsg(LOG_INFO, "CYCLE", "Cleaning cycle COMPLETE. Mesh lowered and ready.");
+      }
+      break;
+
+    case CYCLE_COMPLETE:
+      if (elapsed >= 800) {
+        cycleState = CYCLE_IDLE;
+        lastCycleEndMs = now;
+      }
+      break;
+  }
 }
 
 // ============================================================================
@@ -494,67 +631,65 @@ float readUltrasonicCM() {
 
   unsigned long duration = pulseIn(PIN_ECHO, HIGH, ECHO_TIMEOUT_US);
   if (duration == 0) {
-    return 999.0;  // Out of range / timeout
+    return 999.0;  // Out of range if timeout occurs
   }
-  return (duration * 0.0343f) / 2.0f;
+  return (duration * 0.034f) / 2.0f;
 }
 
-void updateSensorAndSafety() {
+void updateSensorAndAutoTrigger() {
   unsigned long now = millis();
-  if (now - lastSensorRead >= SENSOR_INTERVAL_MS) {
-    lastSensorRead = now;
-    currentDistance = readUltrasonicCM();
+  if (now - lastSensorRead < SENSOR_INTERVAL_MS) return;
+  lastSensorRead = now;
 
-    // Log sensor timeout / echo recovery only on state transitions
-    if (currentDistance >= 999.0f) {
-      if (!sensorTimedOut) {
-        sensorTimedOut = true;
-        logMsg(LOG_WARN, "USONC", "No echo (out of range >4m or sensor disconnected).");
-      }
-    } else if (sensorTimedOut) {
-      sensorTimedOut = false;
-      logMsg(LOG_INFO, "USONC", "Echo restored: " + String(currentDistance, 1) + " cm.");
+  currentDistance = readUltrasonicCM();
+
+  // Log timeout / recovery only on transitions
+  if (currentDistance >= 999.0f) {
+    if (!sensorTimedOut) {
+      sensorTimedOut = true;
+      logMsg(LOG_WARN, "USONC", "No echo (out of range or sensor disconnected).");
     }
+  } else if (sensorTimedOut) {
+    sensorTimedOut = false;
+    logMsg(LOG_INFO, "USONC", "Echo restored: " + String(currentDistance, 1) + " cm.");
+  }
 
-    // 10 cm Auto-Stop Safety Interlock
-    bool prevObstacleNear = obstacleNear;
-    obstacleNear = (currentDistance >= AUTO_STOP_MIN_CM && currentDistance <= AUTO_STOP_MAX_CM);
+  bool prevDebris = debrisInRange;
+  debrisInRange = (currentDistance > 0.0f && currentDistance < DISTANCE_THRESHOLD_CM);
 
-    if (obstacleNear && !prevObstacleNear) {
-      logMsg(LOG_WARN, "SAFE", "Obstacle entered safety zone: " + String(currentDistance, 1) + " cm.");
-    } else if (!obstacleNear && prevObstacleNear) {
-      logMsg(LOG_INFO, "SAFE", "Obstacle cleared (" + String(currentDistance, 1) + " cm).");
-    }
+  if (debrisInRange && !prevDebris) {
+    logMsg(LOG_WARN, "USONC", "Object within threshold (<" + String(DISTANCE_THRESHOLD_CM, 0) + " cm): " + String(currentDistance, 1) + " cm.");
+  } else if (!debrisInRange && prevDebris) {
+    logMsg(LOG_INFO, "USONC", "Zone cleared (" + String(currentDistance, 1) + " cm).");
+  }
 
-    if (obstacleNear && motorState == "forward") {
-      stopMotor();
-      autoStopped = true;
-      errorAlertUntil = now + 2000;
-      triggerBuzzerPattern(4, 150, 100, 2800);
-      setLcdTempStatus("OBST! ", 1500);
-      logMsg(LOG_ERROR, "SAFE", "Obstacle within 10 cm (" + String(currentDistance, 1) + " cm)! Forward auto-stopped.");
-    } else if (!obstacleNear) {
-      autoStopped = false;
-    }
+  // Trigger automatic cleaning cycle if idle, auto-mode enabled, and cooldown elapsed
+  if (autoCleanEnabled &&
+      cycleState == CYCLE_IDLE &&
+      motorState == "stop" &&
+      debrisInRange &&
+      (now - lastCycleEndMs >= CYCLE_COOLDOWN_MS)) {
+    startCleaningCycle("AUTO-SENSOR");
   }
 }
 
 void updatePeriodicTelemetryLog() {
   unsigned long now = millis();
-  if (now - lastTelemetryLog >= TELEMETRY_LOG_MS) {
-    lastTelemetryLog = now;
-    String distStr = (currentDistance >= 999.0f) ? "OUT_OF_RANGE" : (String(currentDistance, 1) + "cm");
-    logMsg(
-      LOG_INFO,
-      "STAT",
-      "Dist=" + distStr +
-      " | Motor=" + motorState +
-      " | Speed=" + String(currentSpeed) +
-      " | Servo=" + String(currentServoAngle) + "deg" +
-      " | AutoStop=" + String(autoStopped ? "YES" : "NO") +
-      " | WiFi=" + String(wifiConnected ? "OK" : "OFFLINE")
-    );
-  }
+  if (now - lastTelemetryLog < TELEMETRY_LOG_MS) return;
+  lastTelemetryLog = now;
+
+  String distStr = (currentDistance >= 999.0f) ? "OUT_OF_RANGE" : (String(currentDistance, 1) + "cm");
+  logMsg(
+    LOG_INFO,
+    "STAT",
+    "Cycle=" + String(cycleStateName(cycleState)) +
+    " | Dist=" + distStr +
+    " | Motor=" + motorState +
+    " | Speed=" + String(currentSpeed) +
+    " | Servo=" + String(currentServoAngle) + "deg" +
+    " | Auto=" + String(autoCleanEnabled ? "ON" : "OFF") +
+    " | WiFi=" + String(wifiConnected ? "OK" : "OFFLINE")
+  );
 }
 
 // ============================================================================
@@ -566,7 +701,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ABPS Nandyal - Smart Drainage Rover</title>
+  <title>ABPS Nandyal - Smart Drainage System</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body {
@@ -603,10 +738,20 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       border-radius: 12px;
       padding: 16px;
       text-align: center;
-      margin-bottom: 20px;
+      margin-bottom: 16px;
     }
-    .telemetry-label { font-size: 0.85rem; color: #aaaaaa; text-transform: uppercase; letter-spacing: 1px; }
-    .distance-val { font-size: 2.4rem; font-weight: 800; color: #4DD0E1; margin-top: 6px; }
+    .telemetry-label { font-size: 0.82rem; color: #aaaaaa; text-transform: uppercase; letter-spacing: 1px; }
+    .distance-val { font-size: 2.3rem; font-weight: 800; color: #4DD0E1; margin-top: 6px; }
+    .cycle-pill {
+      display: inline-block;
+      margin-top: 8px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: #2e3b4e;
+      color: #80deea;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
     .status-row {
       display: flex;
       justify-content: space-around;
@@ -614,29 +759,31 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       font-size: 0.85rem;
       color: #cccccc;
     }
-    .section-title { font-size: 0.9rem; color: #aaaaaa; margin: 16px 0 10px; text-transform: uppercase; letter-spacing: 0.8px; }
+    .section-title { font-size: 0.85rem; color: #aaaaaa; margin: 16px 0 8px; text-transform: uppercase; letter-spacing: 0.8px; }
     .btn-grid { display: grid; gap: 10px; }
     .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     button {
       border: none;
       border-radius: 10px;
-      padding: 15px;
-      font-size: 1rem;
+      padding: 14px;
+      font-size: 0.95rem;
       font-weight: 700;
       color: #ffffff;
       cursor: pointer;
       transition: opacity 0.15s, transform 0.1s;
     }
     button:active { transform: scale(0.97); opacity: 0.85; }
-    .btn-forward { background: #2e7d32; }
+    .btn-clean   { background: #00897b; }
+    .btn-auto    { background: #5e35b1; }
+    .btn-up      { background: #2e7d32; }
+    .btn-down    { background: #1565c0; }
     .btn-stop    { background: #c62828; }
-    .btn-back    { background: #1565c0; }
     .btn-servo   { background: #0277bd; }
     .slider-box {
       background: #252525;
       padding: 14px;
       border-radius: 12px;
-      margin-top: 10px;
+      margin-top: 8px;
     }
     .slider-header { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 0.9rem; }
     input[type="range"] { width: 100%; accent-color: #4DD0E1; cursor: pointer; }
@@ -645,32 +792,42 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 <body>
   <div class="container">
     <h1>Smart Drainage System</h1>
-    <div class="subtitle">ABPS Nandyal</div>
+    <div class="subtitle">ABPS NANDYAL</div>
 
     <div id="alertBanner" class="alert-banner">
-      WARNING: OBSTACLE WITHIN 10 CM (AUTO-STOPPED)
+      DEBRIS DETECTED (&lt; 15 CM)
     </div>
 
     <div class="telemetry-card">
       <div class="telemetry-label">Ultrasonic Distance</div>
       <div id="distVal" class="distance-val">--.- cm</div>
+      <div id="cycleBadge" class="cycle-pill">IDLE</div>
       <div class="status-row">
         <span>Motor: <strong id="motorStat">STOP</strong></span>
         <span>Servo: <strong id="servoStat">0°</strong></span>
+        <span>Auto: <strong id="autoStat">ON</strong></span>
       </div>
     </div>
 
-    <div class="section-title">Drive Controls</div>
+    <div class="section-title">Cleaning Automation</div>
     <div class="btn-grid">
-      <button class="btn-forward" onclick="sendMotor('forward')">FORWARD</button>
-      <button class="btn-stop" onclick="sendMotor('stop')">STOP</button>
-      <button class="btn-back" onclick="sendMotor('backward')">BACKWARD</button>
+      <button class="btn-clean" onclick="triggerCycle()">RUN CLEAN CYCLE (UP &rarr; FLIP &rarr; DOWN)</button>
+      <div class="btn-row">
+        <button class="btn-auto" id="autoBtn" onclick="toggleAuto()">AUTO: ON</button>
+        <button class="btn-stop" onclick="sendMotor('stop')">EMERGENCY STOP</button>
+      </div>
     </div>
 
-    <div class="section-title">Speed Control (PWM)</div>
+    <div class="section-title">Manual Mesh Lift (N20 Motor)</div>
+    <div class="btn-row">
+      <button class="btn-up" onclick="sendMotor('up')">LIFT UP</button>
+      <button class="btn-down" onclick="sendMotor('down')">LOWER DOWN</button>
+    </div>
+
+    <div class="section-title">Motor Speed (PWM)</div>
     <div class="slider-box">
       <div class="slider-header">
-        <span>Motor Speed</span>
+        <span>Lift Speed</span>
         <strong id="speedVal">200</strong>
       </div>
       <input type="range" id="speedSlider" min="100" max="255" value="200"
@@ -678,14 +835,21 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
              onchange="sendSpeed(this.value)" />
     </div>
 
-    <div class="section-title">Debris Flipper / Lift Arm</div>
+    <div class="section-title">Manual Mesh Flipper (Servo)</div>
     <div class="btn-row">
-      <button class="btn-servo" onclick="sendServo(0)">BACK (0°)</button>
-      <button class="btn-servo" onclick="sendServo(45)">FLIP (45°)</button>
+      <button class="btn-servo" onclick="sendServo(0)">HOME (0°)</button>
+      <button class="btn-servo" onclick="sendServo(180)">FLIP (180°)</button>
     </div>
   </div>
 
   <script>
+    let isAuto = true;
+    function triggerCycle() {
+      fetch('/cycle').catch(() => {});
+    }
+    function toggleAuto() {
+      fetch('/mode?auto=' + (isAuto ? '0' : '1')).catch(() => {});
+    }
     function sendMotor(dir) {
       fetch('/motor?dir=' + dir).catch(() => {});
     }
@@ -702,23 +866,24 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         const data = await res.json();
 
         const distEl = document.getElementById('distVal');
-        if (data.dist >= 999.0) {
-          distEl.innerText = 'Out of Range';
-        } else {
-          distEl.innerText = data.dist.toFixed(1) + ' cm';
-        }
+        distEl.innerText = (data.dist >= 999.0) ? 'Out of Range' : (data.dist.toFixed(1) + ' cm');
 
+        document.getElementById('cycleBadge').innerText = data.cycle;
         document.getElementById('motorStat').innerText = data.motor.toUpperCase();
         document.getElementById('servoStat').innerHTML = data.servo + '°';
 
+        isAuto = !!data.auto;
+        document.getElementById('autoStat').innerText = isAuto ? 'ON' : 'OFF';
+        document.getElementById('autoBtn').innerText = 'AUTO: ' + (isAuto ? 'ON' : 'OFF');
+
         const banner = document.getElementById('alertBanner');
-        banner.style.display = data.autostop ? 'block' : 'none';
+        banner.style.display = data.debris ? 'block' : 'none';
       } catch (e) {
         // Ignore transient network errors
       }
     }
 
-    setInterval(pollTelemetry, 300);
+    setInterval(pollTelemetry, 250);
     pollTelemetry();
   </script>
 </body>
@@ -738,30 +903,65 @@ void handleDistance() {
                 ",\"motor\":\"" + motorState + "\"" +
                 ",\"speed\":" + String(currentSpeed) +
                 ",\"servo\":" + String(currentServoAngle) +
-                ",\"autostop\":" + String(autoStopped ? "true" : "false") + "}";
+                ",\"cycle\":\"" + String(cycleStateName(cycleState)) + "\"" +
+                ",\"auto\":" + String(autoCleanEnabled ? "true" : "false") +
+                ",\"debris\":" + String(debrisInRange ? "true" : "false") + "}";
   server.send(200, "application/json", json);
+}
+
+void handleCycle() {
+  logMsg(LOG_INFO, "HTTP", "Manual clean cycle requested.");
+  startCleaningCycle("WEB-DASHBOARD");
+  server.send(200, "text/plain", "OK");
+}
+
+void handleMode() {
+  if (!server.hasArg("auto")) {
+    logMsg(LOG_ERROR, "HTTP", "400 Bad Request on /mode: missing 'auto' parameter.");
+    errorAlertUntil = millis() + 600;
+    triggerBuzzerPattern(2, 150, 80, 900);
+    server.send(400, "text/plain", "Missing auto parameter");
+    return;
+  }
+  autoCleanEnabled = (server.arg("auto").toInt() != 0);
+  triggerBuzzerPattern(1, 60, 0, autoCleanEnabled ? 2000 : 1200);
+  logMsg(LOG_INFO, "MODE", String("Auto-clean mode set to ") + (autoCleanEnabled ? "ON" : "OFF"));
+  server.send(200, "text/plain", "OK");
 }
 
 void handleMotor() {
   if (!server.hasArg("dir")) {
     logMsg(LOG_ERROR, "HTTP", "400 Bad Request on /motor: missing 'dir' parameter.");
     errorAlertUntil = millis() + 600;
-    triggerBuzzerPattern(2, 160, 80, 900);
+    triggerBuzzerPattern(2, 150, 80, 900);
     server.send(400, "text/plain", "Missing dir parameter");
     return;
   }
 
   String dir = server.arg("dir");
-  if (dir == "forward") {
-    moveForward();
-  } else if (dir == "backward") {
-    moveBackward();
-  } else if (dir == "stop") {
-    stopMotor(true);
+  if (dir == "stop") {
+    if (cycleState != CYCLE_IDLE) {
+      abortCleaningCycle("Emergency stop via /motor?dir=stop");
+    } else {
+      stopMotor();
+      triggerBuzzerPattern(1, 60, 0, 1200);
+      logMsg(LOG_INFO, "MOTOR", "Motor STOPPED manually.");
+    }
+  } else if (cycleState != CYCLE_IDLE) {
+    logMsg(LOG_WARN, "MOTOR", "Manual motor '" + dir + "' ignored while cleaning cycle is active.");
+  } else if (dir == "up" || dir == "forward") {
+    moveMotorUp(currentSpeed);
+    triggerBuzzerPattern(1, 90, 0, 1900);
+    logMsg(LOG_INFO, "MOTOR", "Manual Lift UP at PWM " + String(currentSpeed));
+  } else if (dir == "down" || dir == "backward") {
+    moveMotorDown(currentSpeed);
+    triggerBuzzerPattern(1, 90, 0, 1500);
+    logMsg(LOG_INFO, "MOTOR", "Manual Lower DOWN at PWM " + String(currentSpeed));
   } else {
     logMsg(LOG_WARN, "HTTP", "Unknown motor dir '" + dir + "'; stopping motor safely.");
-    stopMotor(true);
+    stopMotor();
   }
+
   server.send(200, "text/plain", "OK");
 }
 
@@ -769,7 +969,7 @@ void handleSpeed() {
   if (!server.hasArg("val")) {
     logMsg(LOG_ERROR, "HTTP", "400 Bad Request on /speed: missing 'val' parameter.");
     errorAlertUntil = millis() + 600;
-    triggerBuzzerPattern(2, 160, 80, 900);
+    triggerBuzzerPattern(2, 150, 80, 900);
     server.send(400, "text/plain", "Missing val parameter");
     return;
   }
@@ -780,11 +980,10 @@ void handleSpeed() {
     logMsg(LOG_WARN, "SPEED", "Requested speed " + String(rawVal) + " clamped to " + String(clamped));
   }
   currentSpeed = clamped;
-  if (motorState == "forward" || motorState == "backward") {
+  if (motorState == "up" || motorState == "down") {
     writeMotorPWM(currentSpeed);
   }
 
-  setLcdTempStatus("SPD   ", 700);
   logMsg(LOG_INFO, "SPEED", "Motor PWM speed set to " + String(currentSpeed));
   server.send(200, "text/plain", "OK");
 }
@@ -793,8 +992,14 @@ void handleServo() {
   if (!server.hasArg("angle")) {
     logMsg(LOG_ERROR, "HTTP", "400 Bad Request on /servo: missing 'angle' parameter.");
     errorAlertUntil = millis() + 600;
-    triggerBuzzerPattern(2, 160, 80, 900);
+    triggerBuzzerPattern(2, 150, 80, 900);
     server.send(400, "text/plain", "Missing angle parameter");
+    return;
+  }
+
+  if (cycleState != CYCLE_IDLE) {
+    logMsg(LOG_WARN, "SERVO", "Manual servo ignored while cleaning cycle is active.");
+    server.send(409, "text/plain", "Busy in cleaning cycle");
     return;
   }
 
@@ -805,18 +1010,15 @@ void handleServo() {
   }
 
   currentServoAngle = clamped;
-  flipperServo.write(currentServoAngle);
+  trashServo.write(currentServoAngle);
 
-  // Trigger LED & Buzzer alert for every servo/flipper lift or return action
   servoAlertUntil = millis() + 700;
   if (currentServoAngle > SERVO_HOME_ANGLE) {
     triggerBuzzerPattern(2, 100, 70, 2400);
-    setLcdTempStatus("FLIP! ", 1000);
-    logMsg(LOG_INFO, "SERVO", "Flipper/Lift arm moved to " + String(currentServoAngle) + " deg (ALERT triggered).");
+    logMsg(LOG_INFO, "SERVO", "Manual flip to " + String(currentServoAngle) + " deg (ALERT triggered).");
   } else {
     triggerBuzzerPattern(1, 80, 0, 1600);
-    setLcdTempStatus("HOME  ", 900);
-    logMsg(LOG_INFO, "SERVO", "Flipper/Lift arm returned HOME (0 deg).");
+    logMsg(LOG_INFO, "SERVO", "Manual return HOME (0 deg).");
   }
 
   server.send(200, "text/plain", "OK");
@@ -836,14 +1038,14 @@ void setup() {
   Serial.println();
   logMsg(LOG_INFO, "BOOT", "Serial Monitor initialized at " + String(SERIAL_BAUD) + " baud.");
 
-  // 1. Buzzer & Status LEDs Setup (run brief startup self-test)
+  // 1. Buzzer & Status LEDs Setup
   pinMode(PIN_BUZZER, OUTPUT);
   pinMode(PIN_LED_RED, OUTPUT);
   pinMode(PIN_LED_GREEN, OUTPUT);
   setBuzzerHardware(false, 0);
   digitalWrite(PIN_LED_RED, HIGH);
   digitalWrite(PIN_LED_GREEN, HIGH);
-  logMsg(LOG_INFO, "IO", "Buzzer (GPIO " + String(PIN_BUZZER) + "), Red LED (GPIO " + String(PIN_LED_RED) + "), Green LED (GPIO " + String(PIN_LED_GREEN) + ") initialized.");
+  logMsg(LOG_INFO, "IO", "Buzzer (GPIO " + String(PIN_BUZZER) + "), Red LED (GPIO " + String(PIN_LED_RED) + "), Green LED (GPIO " + String(PIN_LED_GREEN) + ") ready.");
 
   // 2. I2C LCD Setup & Welcome Screen
   initLCD();
@@ -859,24 +1061,24 @@ void setup() {
   ledcAttachPin(PIN_MOTOR_ENA, PWM_CHANNEL);
 #endif
   stopMotor();
-  logMsg(LOG_INFO, "MOTOR", "L298N Motor Driver ready (ENA=" + String(PIN_MOTOR_ENA) + ", IN1=" + String(PIN_MOTOR_IN1) + ", IN2=" + String(PIN_MOTOR_IN2) + ").");
+  logMsg(LOG_INFO, "MOTOR", "L298N Mesh Lifter ready (ENA=" + String(PIN_MOTOR_ENA) + ", IN1=" + String(PIN_MOTOR_IN1) + ", IN2=" + String(PIN_MOTOR_IN2) + ").");
 
   // 4. Ultrasonic Sensor Pins
   pinMode(PIN_TRIG, OUTPUT);
   pinMode(PIN_ECHO, INPUT);
   digitalWrite(PIN_TRIG, LOW);
-  logMsg(LOG_INFO, "USONC", "HC-SR04 ready (TRIG=" + String(PIN_TRIG) + ", ECHO=" + String(PIN_ECHO) + ").");
+  logMsg(LOG_INFO, "USONC", "HC-SR04 ready (TRIG=" + String(PIN_TRIG) + ", ECHO=" + String(PIN_ECHO) + ", Threshold=" + String(DISTANCE_THRESHOLD_CM, 0) + "cm).");
 
   // 5. Servo Setup (50 Hz, 500-2400 us, boots at 0 deg)
   ESP32PWM::allocateTimer(0);
-  flipperServo.setPeriodHertz(50);
-  flipperServo.attach(PIN_SERVO, SERVO_MIN_US, SERVO_MAX_US);
-  flipperServo.write(SERVO_HOME_ANGLE);
-  logMsg(LOG_INFO, "SERVO", "Flipper Servo ready on GPIO " + String(PIN_SERVO) + " at " + String(SERVO_HOME_ANGLE) + " deg.");
+  trashServo.setPeriodHertz(50);
+  trashServo.attach(PIN_SERVO, SERVO_MIN_US, SERVO_MAX_US);
+  trashServo.write(SERVO_HOME_ANGLE);
+  logMsg(LOG_INFO, "SERVO", "Mesh Flipper Servo ready on GPIO " + String(PIN_SERVO) + " at " + String(SERVO_HOME_ANGLE) + " deg.");
 
-  // 6. Connect to Local Wi-Fi (STA Mode) with timeout so offline bench operation still works
+  // 6. Connect to Wi-Fi (with timeout fallback so offline operation still works)
   if (String(WIFI_SSID) == "YOUR_WIFI_NAME") {
-    logMsg(LOG_WARN, "WIFI", "SECRET_WIFI_SSID is still set to placeholder 'YOUR_WIFI_NAME'. Update credentials in include/secrets.h!");
+    logMsg(LOG_WARN, "WIFI", "SECRET_WIFI_SSID is still placeholder 'YOUR_WIFI_NAME'. Update include/secrets.h!");
   }
 
   WiFi.mode(WIFI_STA);
@@ -909,7 +1111,7 @@ void setup() {
     waitWithBuzzer(1800);
   } else {
     wifiConnected = false;
-    logMsg(LOG_ERROR, "WIFI", "Wi-Fi connection timed out! Continuing in offline mode (LCD, sensor & safety active).");
+    logMsg(LOG_ERROR, "WIFI", "Wi-Fi connection timed out! Continuing in offline mode.");
     lcdWriteLines("WiFi Failed!    ", "Offline Mode    ");
     digitalWrite(PIN_LED_GREEN, LOW);
     digitalWrite(PIN_LED_RED, HIGH);
@@ -920,13 +1122,15 @@ void setup() {
   // 7. Start Web Server
   server.on("/", HTTP_GET, handleRoot);
   server.on("/distance", HTTP_GET, handleDistance);
+  server.on("/cycle", HTTP_GET, handleCycle);
+  server.on("/mode", HTTP_GET, handleMode);
   server.on("/motor", HTTP_GET, handleMotor);
   server.on("/speed", HTTP_GET, handleSpeed);
   server.on("/servo", HTTP_GET, handleServo);
   server.onNotFound(handleNotFound);
   server.begin();
   logMsg(LOG_INFO, "WEB", "HTTP WebServer started on port " + String(SERVER_PORT) + ".");
-  logMsg(LOG_INFO, "BOOT", "System READY.");
+  logMsg(LOG_INFO, "BOOT", "System Active.");
 }
 
 void loop() {
@@ -944,7 +1148,8 @@ void loop() {
   }
 
   server.handleClient();
-  updateSensorAndSafety();
+  updateSensorAndAutoTrigger();
+  updateCleaningCycle();
   updateBuzzer();
   updateStatusLEDs();
   updateLCD();
