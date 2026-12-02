@@ -19,7 +19,7 @@ An ESP32-based automated smart drainage cleaning system built with PlatformIO an
 - **16x2 I2C LCD Display:** Startup welcome screen (`ABPS NANDYAL` → `Smart Drainage System`), Wi-Fi IP display, auto-detection of `0x27` / `0x3F`, and flicker-free live stage & distance updates.
 - **Buzzer & Red/Green LEDs:** Non-blocking audio/visual alerts for startup, Wi-Fi status, debris detection, motor lift/lower, servo flip/home, and HTTP/system errors.
 - **Web Dashboard (`Port 9080`):** Trigger a full clean cycle (`UP → FLIP → DOWN`), toggle Auto-Clean mode (`ON`/`OFF`), Emergency Stop, manual Lift Up / Lower Down, PWM speed slider (`100–255`), and manual Servo Home/Flip (`0°` / `180°`).
-- **Serial Monitor Logging (`115200` baud):** Timestamped `[INFO]`, `[WARN]`, and `[ERROR]` logs for boot init, I2C bus scan, Wi-Fi state, HTTP requests/errors (`400`/`404`/`409`), sensor transitions, cycle stages, and a `3 s` `[STAT]` summary.
+- **Serial Monitor Logging (`115200` baud):** `[INFO]`, `[WARN]`, and `[ERROR]` logs for boot init, I2C bus scan, Wi-Fi state, HTTP requests/errors (`400`/`404`/`409`), sensor transitions, cycle stages, and a `3 s` `[STAT]` summary.
 - **Offline Fallback:** If Wi-Fi fails to connect within `15 s`, the system continues operating locally with the LCD, ultrasonic auto-cleaning, buzzer, and LEDs.
 
 ---
@@ -40,7 +40,7 @@ An ESP32-based automated smart drainage cleaning system built with PlatformIO an
 
 ## Serial Monitor Logging (`115200` Baud)
 
-All events, warnings, and errors are logged with millisecond timestamps and severity levels (`[INFO ]`, `[WARN ]`, `[ERROR]`):
+All events, warnings, and errors are logged with severity levels (`[INFO ]`, `[WARN ]`, `[ERROR]`) and module tags:
 - **Tags:** `BOOT`, `IO`, `I2C`, `LCD`, `MOTOR`, `USONC`, `SERVO`, `WIFI`, `WEB`, `HTTP`, `CYCLE`, `MODE`, `SPEED`, `STAT`
 - **Periodic Telemetry (`STAT`):** Printed every `3 s` with current cycle stage, distance, motor state, PWM speed, servo angle, auto mode, and Wi-Fi status.
 

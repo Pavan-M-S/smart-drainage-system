@@ -216,7 +216,7 @@ void logMsg(LogLevel level, const char* tag, const String& message) {
   } else if (level == LOG_ERROR) {
     levelStr = "ERROR";
   }
-  Serial.printf("[%8lu ms][%s][%-5s] %s\n", millis(), levelStr, tag, message.c_str());
+  Serial.printf("[%s][%-5s] %s\n", levelStr, tag, message.c_str());
 }
 
 // ============================================================================
