@@ -24,6 +24,28 @@ An ESP32-based automated smart drainage cleaning system built with PlatformIO an
 
 ---
 
+## LED & Buzzer Alert Reference
+
+| System State / Event | Red LED | Green LED | Buzzer |
+|---|---|---|---|
+| **Ready (Wi-Fi Connected)** | Off | Solid On | — |
+| **Ready (Offline Mode)** | Off | Heartbeat pulse (`200 ms / 1 s`) | — |
+| **Debris Detected (`< 15 cm`)** | Rapid blink | Off | 3 urgent alert beeps |
+| **Motor Lifting / Lowering** | Caution On | Blinking | Start chirp (2 beeps up / 1 beep down) |
+| **Servo Flipping / Homing** | Alternating | Alternating | 2 flip beeps (`180°`) / 1 home beep (`0°`) |
+| **Cycle Complete** | Off | Solid On | 2 completion chirps |
+| **Error / Wi-Fi Fail / Invalid HTTP** | Rapid blink | Off | Error / warning beeps |
+
+---
+
+## Serial Monitor Logging (`115200` Baud)
+
+All events, warnings, and errors are logged with millisecond timestamps and severity levels (`[INFO ]`, `[WARN ]`, `[ERROR]`):
+- **Tags:** `BOOT`, `IO`, `I2C`, `LCD`, `MOTOR`, `USONC`, `SERVO`, `WIFI`, `WEB`, `HTTP`, `CYCLE`, `MODE`, `SPEED`, `STAT`
+- **Periodic Telemetry (`STAT`):** Printed every `3 s` with current cycle stage, distance, motor state, PWM speed, servo angle, auto mode, and Wi-Fi status.
+
+---
+
 ## Hardware & Wiring Guide
 
 > **Important:** Ensure all components share a **Common Ground (GND)** and set the LM2596 buck converter output to **5.0V** before connecting the ESP32 and peripherals.
@@ -96,6 +118,32 @@ Once booted, the LCD and Serial Monitor will display the assigned IP address (e.
 | `GET /motor?dir=up\|down\|stop` | Manual lift/lower control or emergency stop |
 | `GET /speed?val=0..255` | Sets motor PWM duty cycle |
 | `GET /servo?angle=0..180` | Manual servo angle control (when `IDLE`) |
+
+---
+
+## Project Structure
+
+```
+├── include/
+│   └── secrets.h       # Wi-Fi SSID & password macros
+├── src/
+│   └── main.cpp        # Firmware: state machine, web server, LCD, buzzer, LEDs, logging
+├── platformio.ini      # Board (esp32dev), baud rate (115200), library dependencies
+└── README.md
+```
+
+---
+
+## Key Tunable Parameters ([src/main.cpp](src/main.cpp))
+
+| Constant | Default | Purpose |
+|---|---|---|
+| `DISTANCE_THRESHOLD_CM` | `15.0` | Distance threshold (cm) to trigger cleaning |
+| `LIFT_DURATION_MS` | `3000` | Duration to raise the mesh (`moveMotorUp`) |
+| `FLIP_HOLD_MS` | `1500` | Hold time at `SERVO_FLIP_ANGLE` (`180°`) |
+| `LOWER_DURATION_MS` | `3000` | Duration to lower the mesh (`moveMotorDown`) |
+| `BUZZER_PASSIVE` | `false` | `false` for active buzzer, `true` for passive piezo |
+| `SERVER_PORT` | `9080` | Web dashboard HTTP port |
 
 ---
 
