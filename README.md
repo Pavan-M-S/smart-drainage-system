@@ -48,15 +48,13 @@ All events, warnings, and errors are logged with severity levels (`[INFO ]`, `[W
 
 ## Hardware & Wiring Guide
 
-> **Important:** Ensure all components share a **Common Ground (GND)** and set the LM2596 buck converter output to **5.0V** before connecting the ESP32 and peripherals.
+> **Important:** Power all peripherals directly from the **Breadboard Power Supply (`+5V` rail)** rather than drawing power from the ESP32 pins to reduce load on the ESP32 onboard regulator, and ensure all components share a **Common Ground (`GND` rail)**.
 
-### Power Distribution
-| Source | Destination |
+### Power Distribution (Breadboard Power Supply)
+| Breadboard Rail | Connected Components |
 |---|---|
-| 12V Battery (`+12V`) | L298N `+12V` & LM2596 `+Vin` |
-| 12V Battery (`GND`) | L298N `GND` & LM2596 `-Vin` |
-| LM2596 `+Vout` (`5.0V`) | ESP32 `VIN`, Servo `VCC`, HC-SR04 `VCC`, I2C LCD `VCC` |
-| LM2596 `-Vout` | Common `GND` (ESP32, L298N, Servo, HC-SR04, LCD, Buzzer, LEDs) |
+| **Breadboard `+5V` Rail** | ESP32 `VIN` (or USB), L298N (`+12V`/`VMS` & `+5V` logic), Servo `VCC`, HC-SR04 `VCC`, I2C LCD `VCC` |
+| **Breadboard `GND` Rail** | Common `GND` — ESP32, L298N, Servo, HC-SR04, I2C LCD, Buzzer `(-)`, Red & Green LED Cathodes `(-)` |
 
 ### ESP32 Pinout (`esp32dev`)
 | Component | Pin | ESP32 GPIO | Notes |

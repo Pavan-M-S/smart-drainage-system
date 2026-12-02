@@ -8,16 +8,18 @@
   - Wi-Fi credentials are stored in "include/secrets.h".
   - Make sure ALL components share a COMMON GROUND (GND).
 
-  1. POWER DISTRIBUTION (12V Battery + LM2596 Buck Converter)
-     - Battery (+12V)  ---> L298N (+12V) & LM2596 (+Vin)
-     - Battery (GND)   ---> L298N (GND)  & LM2596 (-Vin)
-     - LM2596 (+Vout)  ---> Set to 5.0V! Connect to:
-                            * ESP32 VIN (5V)
-                            * Servo VCC
-                            * HC-SR04 VCC (5V)
-                            * I2C LCD VCC (5V)
-     - LM2596 (-Vout)  ---> Common GND (ESP32, L298N, Servo, HC-SR04, LCD,
-                            Buzzer, Red LED, Green LED)
+  1. POWER DISTRIBUTION (Breadboard Power Supply Module - 5V Rail)
+     - Power all components directly from the Breadboard Power Supply (+5V & GND
+       rails) instead of drawing power from the ESP32 pins to reduce load on the
+       ESP32 regulator.
+     - Breadboard (+5V Rail) ---> * ESP32 VIN (5V) (or power ESP32 via USB)
+                                  * L298N +12V/VMS & +5V (remove 5V-EN jumper if
+                                    feeding regulated 5V directly to +5V logic)
+                                  * Servo VCC (5V)
+                                  * HC-SR04 VCC (5V)
+                                  * I2C LCD VCC (5V)
+     - Breadboard (GND Rail) ---> Common GND (ESP32, L298N, Servo, HC-SR04, LCD,
+                                  Buzzer, Red LED, Green LED)
 
   2. L298N MOTOR DRIVER & N20 MESH LIFTING MOTOR
      - L298N OUT1      ---> N20 Motor Terminal (+)
@@ -28,20 +30,20 @@
 
   3. SERVO MESH FLIPPER ARM
      - Servo Signal    ---> ESP32 PIN_SERVO (GPIO 13)
-     - Servo VCC       ---> 5V (from LM2596 +Vout)
-     - Servo GND       ---> Common GND
+     - Servo VCC       ---> Breadboard +5V Rail
+     - Servo GND       ---> Breadboard GND Rail
 
   4. HC-SR04 ULTRASONIC SENSOR
-     - HC-SR04 VCC     ---> 5V (from LM2596 +Vout)
-     - HC-SR04 GND     ---> Common GND
+     - HC-SR04 VCC     ---> Breadboard +5V Rail
+     - HC-SR04 GND     ---> Breadboard GND Rail
      - HC-SR04 TRIG    ---> ESP32 PIN_TRIG (GPIO 5)
      - HC-SR04 ECHO    ---> ESP32 PIN_ECHO (GPIO 18)
        *TIP: ESP32 GPIOs are 3.3V logic. Use a voltage divider (1k + 2k ohm)
              on ECHO to protect the ESP32 pin from 5V.
 
   5. 16x2 I2C LCD DISPLAY (PCF8574 BACKPACK)
-     - LCD VCC         ---> 5V (from LM2596 +Vout)
-     - LCD GND         ---> Common GND
+     - LCD VCC         ---> Breadboard +5V Rail
+     - LCD GND         ---> Breadboard GND Rail
      - LCD SDA         ---> ESP32 PIN_I2C_SDA (GPIO 21)
      - LCD SCL         ---> ESP32 PIN_I2C_SCL (GPIO 22)
 
