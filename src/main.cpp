@@ -63,12 +63,13 @@
 #include <ESP32Servo.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
+#include "secrets.h"
 
 // ============================================================================
 //                         WI-FI & SERVER CONFIGURATION
 // ============================================================================
-const char* WIFI_SSID     = "YOUR_WIFI_NAME";      // <-- Change to your Wi-Fi SSID
-const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";  // <-- Change to your Wi-Fi Password
+const char* WIFI_SSID     = SECRET_WIFI_SSID;
+const char* WIFI_PASSWORD = SECRET_WIFI_PASSWORD;
 const uint16_t SERVER_PORT = 9080;                 // <-- Custom Port (e.g., 8080 or 80)
 const unsigned long WIFI_CONNECT_TIMEOUT_MS = 15000;
 
@@ -875,7 +876,7 @@ void setup() {
 
   // 6. Connect to Local Wi-Fi (STA Mode) with timeout so offline bench operation still works
   if (String(WIFI_SSID) == "YOUR_WIFI_NAME") {
-    logMsg(LOG_WARN, "WIFI", "WIFI_SSID is still set to placeholder 'YOUR_WIFI_NAME'. Update credentials in src/main.cpp!");
+    logMsg(LOG_WARN, "WIFI", "SECRET_WIFI_SSID is still set to placeholder 'YOUR_WIFI_NAME'. Update credentials in include/secrets.h!");
   }
 
   WiFi.mode(WIFI_STA);

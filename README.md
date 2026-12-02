@@ -60,16 +60,12 @@ All pin numbers are defined in the `USER PIN CONFIGURATION` section of [src/main
 - ESP32 Dev Module (`esp32dev`)
 
 ### 2. Configure Wi-Fi Credentials
-Edit `WIFI_SSID` and `WIFI_PASSWORD` in [src/main.cpp](src/main.cpp):
+Edit `SECRET_WIFI_SSID` and `SECRET_WIFI_PASSWORD` in [include/secrets.h](include/secrets.h):
 ```cpp
-const char* WIFI_SSID     = "YOUR_WIFI_NAME";
-const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
-const uint16_t SERVER_PORT = 9080;
+#define SECRET_WIFI_SSID     "YOUR_WIFI_NAME"
+#define SECRET_WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
 ```
-If using a passive piezo buzzer instead of an active buzzer module, set:
-```cpp
-const bool BUZZER_PASSIVE = true;
-```
+Optionally adjust `SERVER_PORT` (`9080`) or set `BUZZER_PASSIVE = true` (if using a passive piezo buzzer instead of an active buzzer module) in [src/main.cpp](src/main.cpp).
 
 ### 3. Build, Upload & Monitor
 ```bash
