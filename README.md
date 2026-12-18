@@ -6,8 +6,8 @@ An ESP32-based automated smart drainage cleaning system built with PlatformIO an
 
 ## Cleaning Algorithm (Non-Blocking State Machine)
 
-1. **Monitoring (`IDLE`):** Polls the HC-SR04 every `150 ms` (`30 ms` timeout) and displays `"System Active"` and live distance on the 16x2 LCD with the Green LED solid.
-2. **Debris Detection (`DEBRIS_DETECTED`):** When an object is detected within `15 cm` (or triggered manually via the web dashboard), the LCD shows `"Debris Detected!"`, the Red LED blinks rapidly, and the buzzer sounds an alert.
+1. **Monitoring (`IDLE`):** Polls the HC-SR04 every `150 ms` (`18 ms` timeout) and displays `"System Active"` and live distance on the 16x2 LCD with the Green LED solid.
+2. **Debris Detection (`DEBRIS_DETECTED`):** When `2` consecutive readings detect an object within `15 cm` (or triggered manually via the web dashboard), the LCD shows `"Debris Detected!"`, the Red LED blinks rapidly, and the buzzer sounds an alert.
 3. **Raise Mesh (`RISING_UP`):** Runs the N20 motor **UP** for `3 s` (`moveMotorUp`) while displaying `"Rising up..."` on the LCD and blinking the status LEDs.
 4. **Flip Mesh (`FLIPPING_MESH` → `SERVO_HOME`):** Stops the lifting motor, rotates the servo to `180°` for `1.5 s` (`"Flipping mesh"`), then returns it to `0°` (`1 s`) with buzzer and alternating Red/Green LED alerts.
 5. **Lower Mesh (`LOWERING_MESH` → `COMPLETE`):** Runs the N20 motor **DOWN** for `3 s` (`moveMotorDown`, `"Lowering mesh"`), stops the motor, sounds a completion chime, and returns to `IDLE`.
@@ -18,7 +18,7 @@ An ESP32-based automated smart drainage cleaning system built with PlatformIO an
 
 - **16x2 I2C LCD Display:** Startup welcome screen (`ABPS NANDYAL` → `Smart Drainage System`), Wi-Fi IP display, auto-detection of `0x27` / `0x3F`, and flicker-free live stage & distance updates.
 - **Buzzer & Red/Green LEDs:** Non-blocking audio/visual alerts for startup, Wi-Fi status, debris detection, motor lift/lower, servo flip/home, and HTTP/system errors.
-- **Web Dashboard (`Port 9080`):** Trigger a full clean cycle (`UP → FLIP → DOWN`), toggle Auto-Clean mode (`ON`/`OFF`), Emergency Stop, manual Lift Up / Lower Down, PWM speed slider (`100–255`), and manual Servo Home/Flip (`0°` / `180°`).
+- **Web Dashboard (`Port 9080`):** Trigger a full clean cycle (`UP → FLIP → DOWN`), toggle Auto-Clean mode (`ON`/`OFF`), Emergency Stop, manual Lift Up / Lower Down, PWM speed slider (`100–255`), manual Servo Home/Flip (`0°` / `180°`), non-overlapping `350 ms` telemetry polling, and an on-page command/connection status banner.
 - **Serial Monitor Logging (`115200` baud):** `[INFO]`, `[WARN]`, and `[ERROR]` logs for boot init, I2C bus scan, Wi-Fi state, HTTP requests/errors (`400`/`404`/`409`), sensor transitions, cycle stages, and a `3 s` `[STAT]` summary.
 - **Offline Fallback:** If Wi-Fi fails to connect within `15 s`, the system continues operating locally with the LCD, ultrasonic auto-cleaning, buzzer, and LEDs.
 
@@ -61,8 +61,8 @@ All events, warnings, and errors are logged with severity levels (`[INFO ]`, `[W
 |---|---|---|---|
 | **HC-SR04 Ultrasonic** | `TRIG` | `GPIO 5` | Trigger output |
 | | `ECHO` | `GPIO 18` | Use a `1k + 2k Ω` voltage divider to step 5V down to 3.3V |
-| **Servo Mesh Flipper** | `Signal` | `GPIO 13` | 50 Hz PWM (`500–2400 µs`), boots at `0°` |
-| **L298N Lifting Motor** | `ENA` | `GPIO 23` | PWM Speed Control (remove ENA jumper on L298N) |
+| **Servo Mesh Flipper** | `Signal` | `GPIO 13` | 50 Hz PWM (`500–2400 µs`, LEDC Timer 0 / Ch 0), boots at `0°` |
+| **L298N Lifting Motor** | `ENA` | `GPIO 23` | 1000 Hz PWM on isolated LEDC Ch 4 (Timer 2); remove ENA jumper |
 | | `IN1` | `GPIO 19` | Motor direction UP |
 | | `IN2` | `GPIO 4` | Motor direction DOWN (`GPIO 21` reserved for I2C SDA) |
 | **16x2 I2C LCD** | `SDA` | `GPIO 21` | Default I2C SDA (`0x27` / `0x3F`) |
@@ -115,7 +115,7 @@ Once booted, the LCD and Serial Monitor will display the assigned IP address (e.
 | `GET /mode?auto=1\|0` | Enables or disables automatic ultrasonic cycle triggering |
 | `GET /motor?dir=up\|down\|stop` | Manual lift/lower control or emergency stop |
 | `GET /speed?val=0..255` | Sets motor PWM duty cycle |
-| `GET /servo?angle=0..180` | Manual servo angle control (when `IDLE`) |
+| `GET /servo?angle=0..180` | Manual servo angle control when `IDLE` (returns `409` if cycle active) |
 
 ---
 
@@ -137,6 +137,8 @@ Once booted, the LCD and Serial Monitor will display the assigned IP address (e.
 | Constant | Default | Purpose |
 |---|---|---|
 | `DISTANCE_THRESHOLD_CM` | `15.0` | Distance threshold (cm) to trigger cleaning |
+| `DEBRIS_CONFIRM_COUNT` | `2` | Consecutive `< 15 cm` readings required to auto-trigger |
+| `ECHO_TIMEOUT_US` | `18000` | Ultrasonic echo timeout (`~300 cm` max range) |
 | `LIFT_DURATION_MS` | `3000` | Duration to raise the mesh (`moveMotorUp`) |
 | `FLIP_HOLD_MS` | `1500` | Hold time at `SERVO_FLIP_ANGLE` (`180°`) |
 | `LOWER_DURATION_MS` | `3000` | Duration to lower the mesh (`moveMotorDown`) |
