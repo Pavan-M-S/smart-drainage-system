@@ -499,6 +499,11 @@ void updateSensorAndAutoTrigger() {
   }
 }
 
+String getPortalUrl() {
+  if (!wifiConnected) return "OFFLINE";
+  return "http://" + WiFi.localIP().toString() + (SERVER_PORT != 80 ? (":" + String(SERVER_PORT)) : "") + "/";
+}
+
 void updatePeriodicTelemetryLog() {
   unsigned long now = millis();
   if (now - lastTelemetryLog < TELEMETRY_LOG_MS) return;
@@ -509,7 +514,7 @@ void updatePeriodicTelemetryLog() {
     "Cycle=" + String(cycleStateName(cycleState)) + " | Dist=" + distStr +
     " | Motor=" + motorState + " | Speed=" + String(currentSpeed) +
     " | Servo=" + String(currentServoAngle) + "deg | Auto=" + String(autoCleanEnabled ? "ON" : "OFF") +
-    " | WiFi=" + String(wifiConnected ? "OK" : "OFFLINE"));
+    " | Portal=" + getPortalUrl());
 }
 
 // --- Dark-Mode Web Dashboard (HTML) ---
@@ -807,9 +812,8 @@ void setup() {
   if (WiFi.status() == WL_CONNECTED) {
     wifiConnected = true;
     String ipStr = WiFi.localIP().toString();
-    String url = "http://" + ipStr + (SERVER_PORT != 80 ? (":" + String(SERVER_PORT)) : "") + "/";
     logMsg(LOG_INFO, "WIFI", "Wi-Fi Connected! IP=" + ipStr + " RSSI=" + String(WiFi.RSSI()) + " dBm");
-    logMsg(LOG_INFO, "WEB", "Dashboard URL: " + url);
+    logMsg(LOG_INFO, "WEB", "Portal Link: " + getPortalUrl());
     lcdWriteLines("WiFi Connected! ", ipStr.c_str());
     digitalWrite(PIN_LED_RED, LOW);
     digitalWrite(PIN_LED_GREEN, HIGH);
@@ -834,7 +838,7 @@ void setup() {
   server.on("/servo", HTTP_GET, handleServo);
   server.onNotFound(handleNotFound);
   server.begin();
-  logMsg(LOG_INFO, "WEB", "HTTP WebServer started on port " + String(SERVER_PORT) + ".");
+  logMsg(LOG_INFO, "WEB", "HTTP WebServer started on port " + String(SERVER_PORT) + ". Portal Link: " + getPortalUrl());
   logMsg(LOG_INFO, "BOOT", "System Active.");
 }
 
@@ -843,7 +847,7 @@ void loop() {
   if (nowConnected != wifiConnected) {
     wifiConnected = nowConnected;
     if (wifiConnected) {
-      logMsg(LOG_INFO, "WIFI", "Wi-Fi reconnected! IP=" + WiFi.localIP().toString());
+      logMsg(LOG_INFO, "WIFI", "Wi-Fi reconnected! Portal Link: " + getPortalUrl());
     } else {
       logMsg(LOG_WARN, "WIFI", "Wi-Fi connection lost! Entering offline mode.");
       errorAlertUntil = millis() + 1000;
