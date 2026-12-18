@@ -4,6 +4,26 @@ An ESP32-based automated smart drainage cleaning system built with PlatformIO an
 
 ---
 
+## How It Works
+
+1. **Power-Up & Self-Check:**
+   When powered on, the ESP32 initializes the buzzer, Red/Green status LEDs, and scans the I2C bus (`GPIO 21` / `22`) to auto-detect the 16x2 LCD (`0x27` or `0x3F`). It displays the welcome screen (`ABPS NANDYAL` → `Smart Drainage System`), attaches the servo flipper (`0°`) and L298N lifting motor on separate LEDC PWM timers so they never interfere, and connects to Wi-Fi using the credentials in [include/secrets.h](include/secrets.h) (falling back cleanly to offline mode after `15 s` if Wi-Fi is unavailable).
+
+2. **Continuous Drainage Monitoring:**
+   While idle, the HC-SR04 ultrasonic sensor measures the distance to incoming waste in the drainage channel every `150 ms`. The live distance and `"System Active"` status are updated on the LCD without flickering, the Green LED stays lit, and a `[STAT]` health summary is printed to the Serial Monitor every `3 s`.
+
+3. **Automatic Debris Removal:**
+   As soon as floating/solid debris comes within `15 cm` for `2` consecutive readings (filtering out single noisy spikes), the ESP32 triggers the automated cleaning sequence:
+   - **Alert:** Flashes the Red LED, sounds 3 warning beeps, and shows `"Debris Detected!"` on the LCD.
+   - **Lift:** Drives the N20 geared motor upward via the L298N to raise the collection mesh above the drain level.
+   - **Dump / Flip:** Stops the lift motor and rotates the servo arm from `0°` to `180°` to tip the collected debris into the bin/collection tray, then returns the servo to `0°`.
+   - **Reset:** Lowers the mesh back down into the drain channel, sounds a completion chime, and resumes monitoring after a short `1.5 s` cooldown.
+
+4. **Remote Monitoring & Manual Override:**
+   Because the entire cycle runs as a **non-blocking `millis()` state machine** rather than freezing inside `delay()`, the web server on port `9080` stays responsive at all times. From any phone or PC on the same Wi-Fi network, you can view live distance and cycle state, manually trigger a clean cycle, toggle Auto Mode (`ON`/`OFF`), adjust motor PWM speed, manually lift/lower the mesh or flip the servo when idle, or hit **EMERGENCY STOP** at any moment to immediately halt the motor and home the servo.
+
+---
+
 ## Cleaning Algorithm (Non-Blocking State Machine)
 
 1. **Monitoring (`IDLE`):** Polls the HC-SR04 every `150 ms` (`18 ms` timeout) and displays `"System Active"` and live distance on the 16x2 LCD with the Green LED solid.
