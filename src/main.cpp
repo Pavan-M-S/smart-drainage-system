@@ -113,12 +113,13 @@ const bool BUZZER_PASSIVE           = false;  // false = active buzzer, true = p
 
 const int PWM_FREQ                  = 1000;   // 1000 Hz PWM for L298N
 const int PWM_RESOLUTION            = 8;      // 8-bit (0-255)
-const int PWM_CHANNEL               = 2;      // Channel 2 avoids Servo Timer 0
+const int PWM_CHANNEL               = 4;      // Channel 4 (Timer 2) isolated from Servo Timer 0
 
 // Ultrasonic & Cycle Timing Parameters
 const float DISTANCE_THRESHOLD_CM   = 15.0;   // Trigger cleaning when debris < 15 cm
+const uint8_t DEBRIS_CONFIRM_COUNT  = 2;      // Consecutive <15cm reads before auto-trigger
 const unsigned long SENSOR_INTERVAL_MS  = 150;    // Ultrasonic polling interval
-const unsigned long ECHO_TIMEOUT_US     = 30000;  // 30 ms timeout -> returns 999.0 cm
+const unsigned long ECHO_TIMEOUT_US     = 18000;  // 18 ms timeout (~300 cm max) -> 999.0 cm
 
 const unsigned long DETECT_HOLD_MS      = 1000;   // Pause showing "Debris Detected!"
 const unsigned long LIFT_DURATION_MS    = 3000;   // Raise mesh duration
@@ -179,6 +180,7 @@ int currentServoAngle   = SERVO_HOME_ANGLE;
 String motorState       = "stop";     // "up", "down", "stop"
 float currentDistance   = 999.0;      // Latest ultrasonic reading in cm
 bool debrisInRange      = false;      // True when 0 < dist < DISTANCE_THRESHOLD_CM
+uint8_t debrisHitStreak = 0;          // Consecutive readings within threshold
 bool sensorTimedOut     = false;      // Tracks ultrasonic timeout transitions
 bool wifiConnected      = false;
 
@@ -351,6 +353,7 @@ void lcdWriteLines(const char* line0, const char* line1) {
 
 void initLCD() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
+  Wire.setTimeOut(50);
   logMsg(LOG_INFO, "I2C", "Scanning I2C bus (SDA=" + String(PIN_I2C_SDA) + ", SCL=" + String(PIN_I2C_SCL) + ")...");
 
   bool foundPrimary = false;
@@ -659,18 +662,25 @@ void updateSensorAndAutoTrigger() {
   bool prevDebris = debrisInRange;
   debrisInRange = (currentDistance > 0.0f && currentDistance < DISTANCE_THRESHOLD_CM);
 
+  if (debrisInRange) {
+    if (debrisHitStreak < 255) debrisHitStreak++;
+  } else {
+    debrisHitStreak = 0;
+  }
+
   if (debrisInRange && !prevDebris) {
     logMsg(LOG_WARN, "USONC", "Object within threshold (<" + String(DISTANCE_THRESHOLD_CM, 0) + " cm): " + String(currentDistance, 1) + " cm.");
   } else if (!debrisInRange && prevDebris) {
     logMsg(LOG_INFO, "USONC", "Zone cleared (" + String(currentDistance, 1) + " cm).");
   }
 
-  // Trigger automatic cleaning cycle if idle, auto-mode enabled, and cooldown elapsed
+  // Trigger automatic cleaning cycle if idle, auto-mode enabled, confirmed streak, and cooldown elapsed
   if (autoCleanEnabled &&
       cycleState == CYCLE_IDLE &&
       motorState == "stop" &&
-      debrisInRange &&
+      debrisHitStreak >= DEBRIS_CONFIRM_COUNT &&
       (now - lastCycleEndMs >= CYCLE_COOLDOWN_MS)) {
+    debrisHitStreak = 0;
     startCleaningCycle("AUTO-SENSOR");
   }
 }
@@ -789,6 +799,18 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
     .slider-header { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 0.9rem; }
     input[type="range"] { width: 100%; accent-color: #4DD0E1; cursor: pointer; }
+    .cmd-status {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #252525;
+      color: #b0bec5;
+      font-size: 0.82rem;
+      text-align: center;
+      min-height: 36px;
+    }
+    .cmd-status.err { background: #4a1c1c; color: #ff8a80; }
+    .cmd-status.ok  { background: #1b3a2b; color: #a5d6a7; }
   </style>
 </head>
 <body>
@@ -842,29 +864,56 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       <button class="btn-servo" onclick="sendServo(0)">HOME (0°)</button>
       <button class="btn-servo" onclick="sendServo(180)">FLIP (180°)</button>
     </div>
+
+    <div id="cmdStatus" class="cmd-status">Connected</div>
   </div>
 
   <script>
     let isAuto = true;
-    function triggerCycle() {
-      fetch('/cycle').catch(() => {});
-    }
-    function toggleAuto() {
-      fetch('/mode?auto=' + (isAuto ? '0' : '1')).catch(() => {});
-    }
-    function sendMotor(dir) {
-      fetch('/motor?dir=' + dir).catch(() => {});
-    }
-    function sendSpeed(val) {
-      fetch('/speed?val=' + val).catch(() => {});
-    }
-    function sendServo(angle) {
-      fetch('/servo?angle=' + angle).catch(() => {});
+
+    function setCmdStatus(msg, kind) {
+      const el = document.getElementById('cmdStatus');
+      el.innerText = msg;
+      el.className = 'cmd-status' + (kind ? (' ' + kind) : '');
     }
 
-    async function pollTelemetry() {
+    async function sendCmd(url, label) {
       try {
-        const res = await fetch('/distance');
+        const res = await fetch(url, { cache: 'no-store' });
+        const text = await res.text();
+        if (!res.ok) {
+          setCmdStatus(label + ' blocked: ' + text + ' (HTTP ' + res.status + ')', 'err');
+        } else {
+          setCmdStatus(label + ': OK', 'ok');
+        }
+        await pollOnce();
+      } catch (e) {
+        setCmdStatus(label + ' failed: connection error', 'err');
+      }
+    }
+
+    function triggerCycle() {
+      sendCmd('/cycle', 'Clean cycle');
+    }
+    function toggleAuto() {
+      sendCmd('/mode?auto=' + (isAuto ? '0' : '1'), 'Auto mode');
+    }
+    function sendMotor(dir) {
+      sendCmd('/motor?dir=' + dir, 'Motor ' + dir.toUpperCase());
+    }
+    function sendSpeed(val) {
+      sendCmd('/speed?val=' + val, 'Speed ' + val);
+    }
+    function sendServo(angle) {
+      sendCmd('/servo?angle=' + angle, 'Servo ' + angle + ' deg');
+    }
+
+    async function pollOnce() {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 2000);
+      try {
+        const res = await fetch('/distance', { cache: 'no-store', signal: ctrl.signal });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
 
         const distEl = document.getElementById('distVal');
@@ -880,13 +929,24 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
         const banner = document.getElementById('alertBanner');
         banner.style.display = data.debris ? 'block' : 'none';
+
+        const statusEl = document.getElementById('cmdStatus');
+        if (statusEl.innerText.startsWith('Telemetry')) {
+          setCmdStatus('Connected', 'ok');
+        }
       } catch (e) {
-        // Ignore transient network errors
+        setCmdStatus('Telemetry connection hiccup - retrying...', 'err');
+      } finally {
+        clearTimeout(timer);
       }
     }
 
-    setInterval(pollTelemetry, 250);
-    pollTelemetry();
+    async function pollLoop() {
+      await pollOnce();
+      setTimeout(pollLoop, 350);
+    }
+
+    pollLoop();
   </script>
 </body>
 </html>
@@ -908,6 +968,7 @@ void handleDistance() {
                 ",\"cycle\":\"" + String(cycleStateName(cycleState)) + "\"" +
                 ",\"auto\":" + String(autoCleanEnabled ? "true" : "false") +
                 ",\"debris\":" + String(debrisInRange ? "true" : "false") + "}";
+  server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", json);
 }
 
@@ -1053,30 +1114,37 @@ void setup() {
   initLCD();
   showWelcomeScreen();
 
-  // 3. Motor Driver Pins & PWM Setup
+  // 3. Servo Setup FIRST (50 Hz, 500-2400 us, uses Timer 0 / Channel 0)
+  //    Must be attached before Motor LEDC so motor PWM does not claim Channel 0!
+  ESP32PWM::allocateTimer(0);
+  trashServo.setPeriodHertz(50);
+  int servoChannel = trashServo.attach(PIN_SERVO, SERVO_MIN_US, SERVO_MAX_US);
+  trashServo.write(SERVO_HOME_ANGLE);
+  if (trashServo.attached()) {
+    logMsg(LOG_INFO, "SERVO", "Mesh Flipper Servo ready on GPIO " + String(PIN_SERVO) + " (LEDC ch " + String(servoChannel) + ") at " + String(SERVO_HOME_ANGLE) + " deg.");
+  } else {
+    logMsg(LOG_ERROR, "SERVO", "Failed to attach Mesh Flipper Servo on GPIO " + String(PIN_SERVO) + "!");
+  }
+
+  // 4. Motor Driver Pins & PWM Setup (explicitly on isolated PWM_CHANNEL=4 / Timer 2)
   pinMode(PIN_MOTOR_IN1, OUTPUT);
   pinMode(PIN_MOTOR_IN2, OUTPUT);
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
-  ledcAttach(PIN_MOTOR_ENA, PWM_FREQ, PWM_RESOLUTION);
+  if (!ledcAttachChannel(PIN_MOTOR_ENA, PWM_FREQ, PWM_RESOLUTION, PWM_CHANNEL)) {
+    logMsg(LOG_ERROR, "MOTOR", "ledcAttachChannel failed for ENA on GPIO " + String(PIN_MOTOR_ENA));
+  }
 #else
   ledcSetup(PWM_CHANNEL, PWM_FREQ, PWM_RESOLUTION);
   ledcAttachPin(PIN_MOTOR_ENA, PWM_CHANNEL);
 #endif
   stopMotor();
-  logMsg(LOG_INFO, "MOTOR", "L298N Mesh Lifter ready (ENA=" + String(PIN_MOTOR_ENA) + ", IN1=" + String(PIN_MOTOR_IN1) + ", IN2=" + String(PIN_MOTOR_IN2) + ").");
+  logMsg(LOG_INFO, "MOTOR", "L298N Mesh Lifter ready (ENA=" + String(PIN_MOTOR_ENA) + " ch=" + String(PWM_CHANNEL) + ", IN1=" + String(PIN_MOTOR_IN1) + ", IN2=" + String(PIN_MOTOR_IN2) + ").");
 
-  // 4. Ultrasonic Sensor Pins
+  // 5. Ultrasonic Sensor Pins
   pinMode(PIN_TRIG, OUTPUT);
   pinMode(PIN_ECHO, INPUT);
   digitalWrite(PIN_TRIG, LOW);
   logMsg(LOG_INFO, "USONC", "HC-SR04 ready (TRIG=" + String(PIN_TRIG) + ", ECHO=" + String(PIN_ECHO) + ", Threshold=" + String(DISTANCE_THRESHOLD_CM, 0) + "cm).");
-
-  // 5. Servo Setup (50 Hz, 500-2400 us, boots at 0 deg)
-  ESP32PWM::allocateTimer(0);
-  trashServo.setPeriodHertz(50);
-  trashServo.attach(PIN_SERVO, SERVO_MIN_US, SERVO_MAX_US);
-  trashServo.write(SERVO_HOME_ANGLE);
-  logMsg(LOG_INFO, "SERVO", "Mesh Flipper Servo ready on GPIO " + String(PIN_SERVO) + " at " + String(SERVO_HOME_ANGLE) + " deg.");
 
   // 6. Connect to Wi-Fi (with timeout fallback so offline operation still works)
   if (String(WIFI_SSID) == "YOUR_WIFI_NAME") {
