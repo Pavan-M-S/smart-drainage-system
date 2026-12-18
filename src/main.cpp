@@ -46,6 +46,7 @@
 #include <WebServer.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
+#include <NewPing.h>
 #include "secrets.h"
 
 // --- Wi-Fi & Server Configuration ---
@@ -87,10 +88,11 @@ const int SERVO_MAX_US              = 2400;   // Standard Arduino Servo max puls
 const int SERVO_HOME_ANGLE          = 0;
 const int SERVO_FLIP_ANGLE          = 180;
 
+const unsigned int MAX_DISTANCE_CM  = 200;    // NewPing max sense range (~11.4 ms timeout)
 const float DISTANCE_THRESHOLD_CM   = 15.0;
-const uint8_t DEBRIS_CONFIRM_COUNT  = 2;      // Consecutive <15cm reads before auto-trigger
-const unsigned long SENSOR_INTERVAL_MS  = 150;
-const unsigned long ECHO_TIMEOUT_US     = 18000;  // ~300 cm max range -> 999.0 cm
+const uint8_t DEBRIS_CONFIRM_COUNT  = 2;      // Consecutive <15cm filtered reads before auto-trigger
+const uint8_t NO_ECHO_CONFIRM_COUNT = 3;      // Consecutive missed pings before reporting out-of-range
+const unsigned long SENSOR_INTERVAL_MS  = 70; // Non-blocking NewPing sample rate (~14 Hz)
 const unsigned long DETECT_HOLD_MS      = 1000;
 const unsigned long LIFT_DURATION_MS    = 3000;
 const unsigned long FLIP_HOLD_MS        = 1500;
@@ -121,6 +123,7 @@ const char* cycleStateName(CycleState s) {
 
 // --- Global State Variables ---
 WebServer server(SERVER_PORT);
+NewPing sonar(PIN_TRIG, PIN_ECHO, MAX_DISTANCE_CM);
 LiquidCrystal_I2C* lcd = nullptr;
 bool lcdReady = false;
 bool servoReady = false;
@@ -134,6 +137,10 @@ int currentSpeed        = 200;
 int currentServoAngle   = SERVO_HOME_ANGLE;
 String motorState       = "stop";     // "up", "down", "stop"
 float currentDistance   = 999.0;
+float pingRing[3]       = { 999.0, 999.0, 999.0 };
+uint8_t pingRingIdx     = 0;
+uint8_t pingValidCount  = 0;
+uint8_t noEchoStreak    = 0;
 bool debrisInRange      = false;
 uint8_t debrisHitStreak = 0;
 bool sensorTimedOut     = false;
@@ -490,31 +497,46 @@ void updateCleaningCycle() {
   }
 }
 
-// --- Ultrasonic Sensor Logic ---
-float readUltrasonicCM() {
-  digitalWrite(PIN_TRIG, LOW);
-  delayMicroseconds(2);
-  digitalWrite(PIN_TRIG, HIGH);
-  delayMicroseconds(10);
-  digitalWrite(PIN_TRIG, LOW);
-  unsigned long duration = pulseIn(PIN_ECHO, HIGH, ECHO_TIMEOUT_US);
-  return (duration == 0) ? 999.0 : ((duration * 0.034f) / 2.0f);
+// --- Ultrasonic Sensor Logic (NewPing + Non-Blocking 3-Sample Median) ---
+float medianOf3(float a, float b, float c) {
+  if ((a <= b && b <= c) || (c <= b && b <= a)) return b;
+  if ((b <= a && a <= c) || (c <= a && a <= b)) return a;
+  return c;
 }
 
 void updateSensorAndAutoTrigger() {
   unsigned long now = millis();
   if (now - lastSensorRead < SENSOR_INTERVAL_MS) return;
   lastSensorRead = now;
-  currentDistance = readUltrasonicCM();
 
-  if (currentDistance >= 999.0f) {
-    if (!sensorTimedOut) {
-      sensorTimedOut = true;
-      logMsg(LOG_WARN, "USONC", "No echo (out of range or sensor disconnected).");
+  unsigned int echoUs = sonar.ping();
+  if (echoUs == NO_ECHO) {
+    if (noEchoStreak < 255) noEchoStreak++;
+    if (noEchoStreak >= NO_ECHO_CONFIRM_COUNT) {
+      currentDistance = 999.0;
+      pingValidCount = 0;
+      if (!sensorTimedOut) {
+        sensorTimedOut = true;
+        logMsg(LOG_WARN, "USONC", "No echo (out of range >" + String(MAX_DISTANCE_CM) + " cm or sensor disconnected).");
+      }
     }
-  } else if (sensorTimedOut) {
-    sensorTimedOut = false;
-    logMsg(LOG_INFO, "USONC", "Echo restored: " + String(currentDistance, 1) + " cm.");
+  } else {
+    noEchoStreak = 0;
+    float sampleCm = (echoUs * 0.0343f) / 2.0f;
+    pingRing[pingRingIdx] = sampleCm;
+    pingRingIdx = (pingRingIdx + 1) % 3;
+    if (pingValidCount < 3) pingValidCount++;
+
+    if (pingValidCount >= 3) {
+      currentDistance = medianOf3(pingRing[0], pingRing[1], pingRing[2]);
+    } else {
+      currentDistance = sampleCm;
+    }
+
+    if (sensorTimedOut) {
+      sensorTimedOut = false;
+      logMsg(LOG_INFO, "USONC", "Echo restored: " + String(currentDistance, 1) + " cm.");
+    }
   }
 
   bool prevDebris = debrisInRange;
@@ -811,11 +833,9 @@ void setup() {
   stopMotor();
   logMsg(LOG_INFO, "MOTOR", "L298N Mesh Lifter ready (ENA=" + String(PIN_MOTOR_ENA) + " ch=" + String(PWM_CHANNEL) + ", IN1=" + String(PIN_MOTOR_IN1) + ", IN2=" + String(PIN_MOTOR_IN2) + ").");
 
-  // 5. Ultrasonic Sensor Pins
-  pinMode(PIN_TRIG, OUTPUT);
-  pinMode(PIN_ECHO, INPUT);
-  digitalWrite(PIN_TRIG, LOW);
-  logMsg(LOG_INFO, "USONC", "HC-SR04 ready (TRIG=" + String(PIN_TRIG) + ", ECHO=" + String(PIN_ECHO) + ", Threshold=" + String(DISTANCE_THRESHOLD_CM, 0) + "cm).");
+  // 5. Ultrasonic Sensor (configured by NewPing)
+  logMsg(LOG_INFO, "USONC", "NewPing HC-SR04 ready (TRIG=" + String(PIN_TRIG) + ", ECHO=" + String(PIN_ECHO) +
+         ", Max=" + String(MAX_DISTANCE_CM) + "cm, Threshold=" + String(DISTANCE_THRESHOLD_CM, 0) + "cm).");
 
   // 6. Wi-Fi Connection (with timeout fallback to offline mode)
   if (String(WIFI_SSID) == "YOUR_WIFI_NAME") {

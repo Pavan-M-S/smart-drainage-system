@@ -10,7 +10,7 @@ An ESP32-based automated smart drainage cleaning system built with PlatformIO an
    When powered on, the ESP32 initializes the buzzer, Red/Green status LEDs, and scans the I2C bus (`GPIO 21` / `22`) to auto-detect the 16x2 LCD (`0x27` or `0x3F`). It displays the welcome screen (`ABPS NANDYAL` → `Smart Drainage System`), attaches the servo flipper (`0°`) and L298N lifting motor on separate LEDC PWM timers so they never interfere, and connects to Wi-Fi using the credentials in [include/secrets.h](include/secrets.h) (falling back cleanly to offline mode after `15 s` if Wi-Fi is unavailable).
 
 2. **Continuous Drainage Monitoring:**
-   While idle, the HC-SR04 ultrasonic sensor measures the distance to incoming waste in the drainage channel every `150 ms`. The live distance and `"System Active"` status are updated on the LCD without flickering, the Green LED stays lit, and a `[STAT]` health summary is printed to the Serial Monitor every `3 s`.
+   While idle, the HC-SR04 ultrasonic sensor is polled via the `NewPing` library every `70 ms` with a non-blocking 3-sample median filter to smooth out noisy spikes. The live distance and `"System Active"` status are updated on the LCD without flickering, the Green LED stays lit, and a `[STAT]` health summary is printed to the Serial Monitor every `3 s`.
 
 3. **Automatic Debris Removal:**
    As soon as floating/solid debris comes within `15 cm` for `2` consecutive readings (filtering out single noisy spikes), the ESP32 triggers the automated cleaning sequence:
@@ -26,7 +26,7 @@ An ESP32-based automated smart drainage cleaning system built with PlatformIO an
 
 ## Cleaning Algorithm (Non-Blocking State Machine)
 
-1. **Monitoring (`IDLE`):** Polls the HC-SR04 every `150 ms` (`18 ms` timeout) and displays `"System Active"` and live distance on the 16x2 LCD with the Green LED solid.
+1. **Monitoring (`IDLE`):** Polls the HC-SR04 via `NewPing` every `70 ms` (`200 cm` max range, 3-sample median filter) and displays `"System Active"` and live distance on the 16x2 LCD with the Green LED solid.
 2. **Debris Detection (`DEBRIS_DETECTED`):** When `2` consecutive readings detect an object within `15 cm` (or triggered manually via the web dashboard), the LCD shows `"Debris Detected!"`, the Red LED blinks rapidly, and the buzzer sounds an alert.
 3. **Raise Mesh (`RISING_UP`):** Runs the N20 motor **UP** for `3 s` (`moveMotorUp`) while displaying `"Rising up..."` on the LCD and blinking the status LEDs.
 4. **Flip Mesh (`FLIPPING_MESH` → `SERVO_HOME`):** Stops the lifting motor, rotates the servo to `180°` for `1.5 s` (`"Flipping mesh"`), then returns it to `0°` (`1 s`) with buzzer and alternating Red/Green LED alerts.
@@ -158,7 +158,8 @@ Once booted, the LCD and Serial Monitor will display the assigned IP address (e.
 |---|---|---|
 | `DISTANCE_THRESHOLD_CM` | `15.0` | Distance threshold (cm) to trigger cleaning |
 | `DEBRIS_CONFIRM_COUNT` | `2` | Consecutive `< 15 cm` readings required to auto-trigger |
-| `ECHO_TIMEOUT_US` | `18000` | Ultrasonic echo timeout (`~300 cm` max range) |
+| `MAX_DISTANCE_CM` | `200` | `NewPing` max sensing range (`cm`) |
+| `NO_ECHO_CONFIRM_COUNT` | `3` | Consecutive missed pings before reporting out-of-range |
 | `LIFT_DURATION_MS` | `3000` | Duration to raise the mesh (`moveMotorUp`) |
 | `FLIP_HOLD_MS` | `1500` | Hold time at `SERVO_FLIP_ANGLE` (`180°`) |
 | `LOWER_DURATION_MS` | `3000` | Duration to lower the mesh (`moveMotorDown`) |
@@ -171,3 +172,4 @@ Once booted, the LCD and Serial Monitor will display the assigned IP address (e.
 
 Configured in [platformio.ini](platformio.ini):
 - `marcoschwartz/LiquidCrystal_I2C @ ^1.1.4` (Servo & Motor PWM use ESP32 native hardware LEDC)
+- `teckel12/NewPing @ ^1.9.7`
