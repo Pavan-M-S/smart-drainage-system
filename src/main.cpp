@@ -44,7 +44,6 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
-#include <ESP32Servo.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 #include "secrets.h"
@@ -78,7 +77,15 @@ const bool BUZZER_PASSIVE           = false;  // false = active buzzer, true = p
 
 const int PWM_FREQ                  = 1000;
 const int PWM_RESOLUTION            = 8;
-const int PWM_CHANNEL               = 4;      // Isolated Timer 2 channel (Servo uses Timer 0)
+const int PWM_CHANNEL               = 4;      // Isolated Timer 2 channel for Motor
+
+const int SERVO_PWM_FREQ            = 50;     // Standard 50 Hz (20 ms) servo period
+const int SERVO_PWM_RES             = 14;     // 14-bit resolution (16384 ticks)
+const int SERVO_PWM_CHANNEL         = 0;      // Isolated Timer 0 channel for Servo
+const int SERVO_MIN_US              = 544;    // Standard Arduino Servo min pulse
+const int SERVO_MAX_US              = 2400;   // Standard Arduino Servo max pulse
+const int SERVO_HOME_ANGLE          = 0;
+const int SERVO_FLIP_ANGLE          = 180;
 
 const float DISTANCE_THRESHOLD_CM   = 15.0;
 const uint8_t DEBRIS_CONFIRM_COUNT  = 2;      // Consecutive <15cm reads before auto-trigger
@@ -92,11 +99,6 @@ const unsigned long LOWER_DURATION_MS   = 3000;
 const unsigned long CYCLE_COOLDOWN_MS   = 1500;
 const unsigned long LCD_REFRESH_MS      = 200;
 const unsigned long TELEMETRY_LOG_MS    = 3000;
-
-const int SERVO_MIN_US              = 500;
-const int SERVO_MAX_US              = 2400;
-const int SERVO_HOME_ANGLE          = 0;
-const int SERVO_FLIP_ANGLE          = 180;
 
 // --- Cleaning Cycle State Machine ---
 enum CycleState {
@@ -119,9 +121,9 @@ const char* cycleStateName(CycleState s) {
 
 // --- Global State Variables ---
 WebServer server(SERVER_PORT);
-Servo trashServo;
 LiquidCrystal_I2C* lcd = nullptr;
 bool lcdReady = false;
+bool servoReady = false;
 
 CycleState cycleState       = CYCLE_IDLE;
 unsigned long stageStartedMs = 0;
@@ -366,6 +368,42 @@ void stopMotor() {
   motorState = "stop";
 }
 
+// --- Direct Hardware LEDC Servo Helpers (50 Hz, 14-bit) ---
+void writeServoAngle(int angle) {
+  int clamped = constrain(angle, 0, 180);
+  currentServoAngle = clamped;
+  if (!servoReady) {
+    logMsg(LOG_ERROR, "SERVO", "Cannot write angle; servo LEDC not initialized.");
+    return;
+  }
+  uint32_t pulseUs = map(clamped, 0, 180, SERVO_MIN_US, SERVO_MAX_US);
+  uint32_t duty = (uint32_t)(((uint64_t)pulseUs * (1UL << SERVO_PWM_RES)) / 20000ULL);
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  if (!ledcWrite(PIN_SERVO, duty)) {
+    logMsg(LOG_ERROR, "SERVO", "ledcWrite failed on GPIO " + String(PIN_SERVO));
+  }
+#else
+  ledcWrite(SERVO_PWM_CHANNEL, duty);
+#endif
+  logMsg(LOG_INFO, "SERVO", "Angle=" + String(clamped) + " deg (pulse=" + String(pulseUs) + " us, duty=" + String(duty) + ")");
+}
+
+void initServo() {
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  servoReady = ledcAttachChannel(PIN_SERVO, SERVO_PWM_FREQ, SERVO_PWM_RES, SERVO_PWM_CHANNEL);
+#else
+  servoReady = (ledcSetup(SERVO_PWM_CHANNEL, SERVO_PWM_FREQ, SERVO_PWM_RES) > 0);
+  if (servoReady) ledcAttachPin(PIN_SERVO, SERVO_PWM_CHANNEL);
+#endif
+  if (servoReady) {
+    logMsg(LOG_INFO, "SERVO", "Hardware LEDC Servo ready on GPIO " + String(PIN_SERVO) +
+           " (ch=" + String(SERVO_PWM_CHANNEL) + ", 50 Hz, 14-bit).");
+    writeServoAngle(SERVO_HOME_ANGLE);
+  } else {
+    logMsg(LOG_ERROR, "SERVO", "Failed to attach hardware LEDC servo on GPIO " + String(PIN_SERVO) + "!");
+  }
+}
+
 // --- Cleaning Cycle State Machine ---
 void startCleaningCycle(const char* source) {
   if (cycleState != CYCLE_IDLE) {
@@ -380,8 +418,7 @@ void startCleaningCycle(const char* source) {
 
 void abortCleaningCycle(const char* reason) {
   stopMotor();
-  currentServoAngle = SERVO_HOME_ANGLE;
-  trashServo.write(currentServoAngle);
+  writeServoAngle(SERVO_HOME_ANGLE);
   cycleState = CYCLE_IDLE;
   lastCycleEndMs = millis();
   errorAlertUntil = lastCycleEndMs + 800;
@@ -408,8 +445,7 @@ void updateCleaningCycle() {
         stopMotor();
         cycleState = CYCLE_FLIPPING;
         stageStartedMs = now;
-        currentServoAngle = SERVO_FLIP_ANGLE;
-        trashServo.write(currentServoAngle);
+        writeServoAngle(SERVO_FLIP_ANGLE);
         servoAlertUntil = now + 700;
         triggerBuzzerPattern(2, 110, 70, 2400);
         logMsg(LOG_INFO, "CYCLE", "Step 2: Flipping mesh (Servo -> " + String(SERVO_FLIP_ANGLE) + " deg).");
@@ -419,8 +455,7 @@ void updateCleaningCycle() {
       if (elapsed >= FLIP_HOLD_MS) {
         cycleState = CYCLE_SERVO_HOME;
         stageStartedMs = now;
-        currentServoAngle = SERVO_HOME_ANGLE;
-        trashServo.write(currentServoAngle);
+        writeServoAngle(SERVO_HOME_ANGLE);
         servoAlertUntil = now + 500;
         triggerBuzzerPattern(1, 80, 0, 1600);
         logMsg(LOG_INFO, "CYCLE", "Step 2b: Returning servo home (" + String(SERVO_HOME_ANGLE) + " deg).");
@@ -722,8 +757,7 @@ void handleServo() {
   int clamped = constrain(rawAngle, 0, 180);
   if (rawAngle != clamped) logMsg(LOG_WARN, "SERVO", "Requested angle " + String(rawAngle) + " clamped to " + String(clamped));
 
-  currentServoAngle = clamped;
-  trashServo.write(currentServoAngle);
+  writeServoAngle(clamped);
   servoAlertUntil = millis() + 700;
   if (currentServoAngle > SERVO_HOME_ANGLE) {
     triggerBuzzerPattern(2, 100, 70, 2400);
@@ -760,16 +794,8 @@ void setup() {
   initLCD();
   showWelcomeScreen();
 
-  // 3. Servo Setup FIRST (Timer 0 / Channel 0) before Motor LEDC so channels never collide
-  ESP32PWM::allocateTimer(0);
-  trashServo.setPeriodHertz(50);
-  int servoChannel = trashServo.attach(PIN_SERVO, SERVO_MIN_US, SERVO_MAX_US);
-  trashServo.write(SERVO_HOME_ANGLE);
-  if (trashServo.attached()) {
-    logMsg(LOG_INFO, "SERVO", "Mesh Flipper Servo ready on GPIO " + String(PIN_SERVO) + " (LEDC ch " + String(servoChannel) + ") at " + String(SERVO_HOME_ANGLE) + " deg.");
-  } else {
-    logMsg(LOG_ERROR, "SERVO", "Failed to attach Mesh Flipper Servo on GPIO " + String(PIN_SERVO) + "!");
-  }
+  // 3. Servo Setup FIRST (Timer 0 / Channel 0) via direct hardware LEDC
+  initServo();
 
   // 4. Motor Driver Pins & Isolated PWM Channel (Channel 4 / Timer 2)
   pinMode(PIN_MOTOR_IN1, OUTPUT);

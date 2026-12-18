@@ -81,7 +81,7 @@ All events, warnings, and errors are logged with severity levels (`[INFO ]`, `[W
 |---|---|---|---|
 | **HC-SR04 Ultrasonic** | `TRIG` | `GPIO 5` | Trigger output |
 | | `ECHO` | `GPIO 18` | Use a `1k + 2k Ω` voltage divider to step 5V down to 3.3V |
-| **Servo Mesh Flipper** | `Signal` | `GPIO 13` | 50 Hz PWM (`500–2400 µs`, LEDC Timer 0 / Ch 0), boots at `0°` |
+| **Servo Mesh Flipper** | `Signal` | `GPIO 13` | 50 Hz hardware LEDC PWM (`544–2400 µs`, 14-bit, Timer 0 / Ch 0), boots at `0°` |
 | **L298N Lifting Motor** | `ENA` | `GPIO 23` | 1000 Hz PWM on isolated LEDC Ch 4 (Timer 2); remove ENA jumper |
 | | `IN1` | `GPIO 19` | Motor direction UP |
 | | `IN2` | `GPIO 4` | Motor direction DOWN (`GPIO 21` reserved for I2C SDA) |
@@ -170,5 +170,4 @@ Once booted, the LCD and Serial Monitor will display the assigned IP address (e.
 ## Dependencies
 
 Configured in [platformio.ini](platformio.ini):
-- `madhephaestus/ESP32Servo @ ^3.0.5`
-- `marcoschwartz/LiquidCrystal_I2C @ ^1.1.4`
+- `marcoschwartz/LiquidCrystal_I2C @ ^1.1.4` (Servo & Motor PWM use ESP32 native hardware LEDC)
