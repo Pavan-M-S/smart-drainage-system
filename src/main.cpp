@@ -101,6 +101,7 @@ const unsigned long LOWER_DURATION_MS   = 3000;
 const unsigned long CYCLE_COOLDOWN_MS   = 1500;
 const unsigned long LCD_REFRESH_MS      = 200;
 const unsigned long TELEMETRY_LOG_MS    = 2000;
+const unsigned long SERVO_IDLE_RELEASE_MS = 800; // Stop servo PWM after move settles to prevent jitter/spin
 
 const bool RUN_STARTUP_SELF_TEST        = true;   // Set false to skip boot hardware test
 const int TEST_MOTOR_PWM                = 255;    // Full PWM for reliable L298N N20 startup under load
@@ -158,6 +159,8 @@ unsigned long buzzOnMs = 0, buzzOffMs = 0, buzzTimerMs = 0;
 uint16_t buzzFreqHz = 2000;
 bool buzzPinHigh = false;
 unsigned long servoAlertUntil = 0, errorAlertUntil = 0;
+unsigned long servoReleaseAtMs = 0;
+bool servoSignalActive = false;
 
 // --- Serial Logging Helpers ---
 enum LogLevel { LOG_INFO, LOG_WARN, LOG_ERROR };
@@ -384,7 +387,19 @@ void stopMotor() {
 }
 
 // --- Direct Hardware LEDC Servo Helpers (50 Hz, 14-bit) ---
-void writeServoAngle(int angle) {
+void releaseServo() {
+  if (!servoReady || !servoSignalActive) return;
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcWrite(PIN_SERVO, 0);
+#else
+  ledcWrite(SERVO_PWM_CHANNEL, 0);
+#endif
+  servoSignalActive = false;
+  servoReleaseAtMs = 0;
+  logMsg(LOG_INFO, "SERVO", "Servo PWM stopped (idle/released).");
+}
+
+void writeServoAngle(int angle, bool autoRelease = true) {
   int clamped = constrain(angle, 0, 180);
   currentServoAngle = clamped;
   if (!servoReady) {
@@ -400,7 +415,15 @@ void writeServoAngle(int angle) {
 #else
   ledcWrite(SERVO_PWM_CHANNEL, duty);
 #endif
+  servoSignalActive = true;
+  servoReleaseAtMs = autoRelease ? (millis() + SERVO_IDLE_RELEASE_MS) : 0;
   logMsg(LOG_INFO, "SERVO", "Angle=" + String(clamped) + " deg (pulse=" + String(pulseUs) + " us, duty=" + String(duty) + ")");
+}
+
+void updateServoAutoRelease() {
+  if (servoSignalActive && servoReleaseAtMs > 0 && millis() >= servoReleaseAtMs) {
+    releaseServo();
+  }
 }
 
 void initServo() {
@@ -413,7 +436,9 @@ void initServo() {
   if (servoReady) {
     logMsg(LOG_INFO, "SERVO", "Hardware LEDC Servo ready on GPIO " + String(PIN_SERVO) +
            " (ch=" + String(SERVO_PWM_CHANNEL) + ", 50 Hz, 14-bit).");
-    writeServoAngle(SERVO_HOME_ANGLE);
+    writeServoAngle(SERVO_HOME_ANGLE, false);
+    delay(500);
+    releaseServo();
   } else {
     logMsg(LOG_ERROR, "SERVO", "Failed to attach hardware LEDC servo on GPIO " + String(PIN_SERVO) + "!");
   }
@@ -460,7 +485,7 @@ void updateCleaningCycle() {
         stopMotor();
         cycleState = CYCLE_FLIPPING;
         stageStartedMs = now;
-        writeServoAngle(SERVO_FLIP_ANGLE);
+        writeServoAngle(SERVO_FLIP_ANGLE, false);
         servoAlertUntil = now + 700;
         triggerBuzzerPattern(2, 110, 70, 2400);
         logMsg(LOG_INFO, "CYCLE", "Step 2: Flipping mesh (Servo -> " + String(SERVO_FLIP_ANGLE) + " deg).");
@@ -470,7 +495,7 @@ void updateCleaningCycle() {
       if (elapsed >= FLIP_HOLD_MS) {
         cycleState = CYCLE_SERVO_HOME;
         stageStartedMs = now;
-        writeServoAngle(SERVO_HOME_ANGLE);
+        writeServoAngle(SERVO_HOME_ANGLE, true);
         servoAlertUntil = now + 500;
         triggerBuzzerPattern(1, 80, 0, 1600);
         logMsg(LOG_INFO, "CYCLE", "Step 2b: Returning servo home (" + String(SERVO_HOME_ANGLE) + " deg).");
@@ -857,17 +882,18 @@ void runStartupSelfTest() {
   }
   delay(600);
 
-  // Test 3: Servo Flipper (180 -> 90 deg only)
+  // Test 3: Servo Flipper (180 -> 90 deg only, then release PWM)
   logMsg(LOG_INFO, "TEST", "[3/4] Testing Servo Flipper (GPIO " + String(PIN_SERVO) + ": 180 -> 90 deg)...");
   if (servoReady) {
     lcdWriteLines("Test 3/4: Servo ", "180 deg -> 90deg");
     int testAngles[] = { 180, 90 };
     for (int a : testAngles) {
       logMsg(LOG_INFO, "TEST", "  Servo -> " + String(a) + " deg");
-      writeServoAngle(a);
+      writeServoAngle(a, false);
       delay(800);
     }
-    logMsg(LOG_INFO, "TEST", "[3/4] Servo 180/90 test COMPLETE.");
+    releaseServo();
+    logMsg(LOG_INFO, "TEST", "[3/4] Servo 180/90 test COMPLETE and stopped.");
   } else {
     logMsg(LOG_ERROR, "TEST", "[3/4] Servo FAIL (LEDC channel not attached).");
     lcdWriteLines("Test 3/4: FAIL  ", "Servo Not Ready ");
@@ -1022,6 +1048,7 @@ void loop() {
   server.handleClient();
   updateSensorAndAutoTrigger();
   updateCleaningCycle();
+  updateServoAutoRelease();
   updateBuzzer();
   updateStatusLEDs();
   updateLCD();
