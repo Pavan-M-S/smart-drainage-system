@@ -103,8 +103,8 @@ const unsigned long LCD_REFRESH_MS      = 200;
 const unsigned long TELEMETRY_LOG_MS    = 2000;
 
 const bool RUN_STARTUP_SELF_TEST        = true;   // Set false to skip boot hardware test
-const int TEST_MOTOR_PWM                = 180;    // Motor PWM speed used during self-test
-const unsigned long TEST_MOTOR_MS       = 600;    // Pulse duration for UP/DOWN motor test
+const int TEST_MOTOR_PWM                = 255;    // Full PWM for reliable L298N N20 startup under load
+const unsigned long TEST_MOTOR_MS       = 1000;   // Pulse duration for UP/DOWN motor test
 
 // --- Cleaning Cycle State Machine ---
 enum CycleState {
@@ -354,7 +354,9 @@ void updateLCD() {
 // --- L298N & N20 Mesh Lifting Motor Helpers ---
 void writeMotorPWM(int dutyCycle) {
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
-  ledcWrite(PIN_MOTOR_ENA, dutyCycle);
+  if (!ledcWrite(PIN_MOTOR_ENA, dutyCycle)) {
+    logMsg(LOG_ERROR, "MOTOR", "ledcWrite failed on ENA GPIO " + String(PIN_MOTOR_ENA));
+  }
 #else
   ledcWrite(PWM_CHANNEL, dutyCycle);
 #endif
@@ -855,17 +857,17 @@ void runStartupSelfTest() {
   }
   delay(600);
 
-  // Test 3: Servo Flipper (0 -> 90 -> 180 -> 0)
-  logMsg(LOG_INFO, "TEST", "[3/4] Testing Servo Flipper (GPIO " + String(PIN_SERVO) + ")...");
+  // Test 3: Servo Flipper (180 -> 90 deg only)
+  logMsg(LOG_INFO, "TEST", "[3/4] Testing Servo Flipper (GPIO " + String(PIN_SERVO) + ": 180 -> 90 deg)...");
   if (servoReady) {
-    lcdWriteLines("Test 3/4: Servo ", "0->90->180->0   ");
-    int testAngles[] = { 0, 90, 180, 0 };
+    lcdWriteLines("Test 3/4: Servo ", "180 deg -> 90deg");
+    int testAngles[] = { 180, 90 };
     for (int a : testAngles) {
       logMsg(LOG_INFO, "TEST", "  Servo -> " + String(a) + " deg");
       writeServoAngle(a);
-      delay(600);
+      delay(800);
     }
-    logMsg(LOG_INFO, "TEST", "[3/4] Servo sweep COMPLETE (verify physical movement).");
+    logMsg(LOG_INFO, "TEST", "[3/4] Servo 180/90 test COMPLETE.");
   } else {
     logMsg(LOG_ERROR, "TEST", "[3/4] Servo FAIL (LEDC channel not attached).");
     lcdWriteLines("Test 3/4: FAIL  ", "Servo Not Ready ");
