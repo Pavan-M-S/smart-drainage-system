@@ -101,7 +101,7 @@ const unsigned long LOWER_DURATION_MS   = 3000;
 const unsigned long CYCLE_COOLDOWN_MS   = 1500;
 const unsigned long LCD_REFRESH_MS      = 200;
 const unsigned long TELEMETRY_LOG_MS    = 2000;
-const unsigned long SERVO_IDLE_RELEASE_MS = 800; // Stop servo PWM after move settles to prevent jitter/spin
+const unsigned long SERVO_IDLE_RELEASE_MS = 350; // Short pulse window so servo moves without spinning many times
 
 const bool RUN_STARTUP_SELF_TEST        = true;   // Set false to skip boot hardware test
 const int TEST_MOTOR_PWM                = 255;    // Full PWM for reliable L298N N20 startup under load
@@ -429,16 +429,17 @@ void updateServoAutoRelease() {
 void initServo() {
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
   servoReady = ledcAttachChannel(PIN_SERVO, SERVO_PWM_FREQ, SERVO_PWM_RES, SERVO_PWM_CHANNEL);
+  if (servoReady) ledcWrite(PIN_SERVO, 0);
 #else
   servoReady = (ledcSetup(SERVO_PWM_CHANNEL, SERVO_PWM_FREQ, SERVO_PWM_RES) > 0);
-  if (servoReady) ledcAttachPin(PIN_SERVO, SERVO_PWM_CHANNEL);
+  if (servoReady) {
+    ledcAttachPin(PIN_SERVO, SERVO_PWM_CHANNEL);
+    ledcWrite(SERVO_PWM_CHANNEL, 0);
+  }
 #endif
   if (servoReady) {
     logMsg(LOG_INFO, "SERVO", "Hardware LEDC Servo ready on GPIO " + String(PIN_SERVO) +
-           " (ch=" + String(SERVO_PWM_CHANNEL) + ", 50 Hz, 14-bit).");
-    writeServoAngle(SERVO_HOME_ANGLE, false);
-    delay(500);
-    releaseServo();
+           " (ch=" + String(SERVO_PWM_CHANNEL) + ", 50 Hz, 14-bit, idle=0 duty).");
   } else {
     logMsg(LOG_ERROR, "SERVO", "Failed to attach hardware LEDC servo on GPIO " + String(PIN_SERVO) + "!");
   }
@@ -634,6 +635,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     .section-title { font-size: 0.85rem; color: #aaa; margin: 16px 0 8px; text-transform: uppercase; letter-spacing: 0.8px; }
     .btn-grid { display: grid; gap: 10px; }
     .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .btn-row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
     button { border: none; border-radius: 10px; padding: 14px; font-size: 0.95rem; font-weight: 700; color: #fff; cursor: pointer; transition: opacity .15s, transform .1s; }
     button:active { transform: scale(0.97); opacity: 0.85; }
     .btn-clean { background: #00897b; } .btn-auto { background: #5e35b1; } .btn-up { background: #2e7d32; }
@@ -682,9 +684,13 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
              onchange="sendCmd('/speed?val='+this.value,'Speed '+this.value)" />
     </div>
     <div class="section-title">Manual Mesh Flipper (Servo)</div>
-    <div class="btn-row">
-      <button class="btn-servo" onclick="sendCmd('/servo?angle=0','Servo 0 deg')">HOME (0°)</button>
-      <button class="btn-servo" onclick="sendCmd('/servo?angle=180','Servo 180 deg')">FLIP (180°)</button>
+    <div class="btn-row3">
+      <button class="btn-servo" onclick="sendCmd('/servo?angle=0','Servo 0 deg')">0&deg; (HOME)</button>
+      <button class="btn-servo" onclick="sendCmd('/servo?angle=90','Servo 90 deg')">90&deg; (MID)</button>
+      <button class="btn-servo" onclick="sendCmd('/servo?angle=180','Servo 180 deg')">180&deg; (FLIP)</button>
+    </div>
+    <div class="btn-grid" style="margin-top:8px;">
+      <button class="btn-stop" onclick="sendCmd('/servo?stop=1','Servo STOP')">STOP SERVO</button>
     </div>
     <div id="cmdStatus" class="cmd-status">Connected</div>
   </div>
@@ -806,6 +812,12 @@ void handleSpeed() {
 }
 
 void handleServo() {
+  if (server.hasArg("stop")) {
+    releaseServo();
+    logMsg(LOG_INFO, "SERVO", "Servo stopped manually from dashboard.");
+    server.send(200, "text/plain", "OK");
+    return;
+  }
   if (!requireArg("angle", "/servo")) return;
   if (cycleState != CYCLE_IDLE) {
     logMsg(LOG_WARN, "SERVO", "Manual servo ignored while cleaning cycle is active.");
@@ -882,18 +894,18 @@ void runStartupSelfTest() {
   }
   delay(600);
 
-  // Test 3: Servo Flipper (180 -> 90 deg only, then release PWM)
-  logMsg(LOG_INFO, "TEST", "[3/4] Testing Servo Flipper (GPIO " + String(PIN_SERVO) + ": 180 -> 90 deg)...");
+  // Test 3: Servo Flipper (0 -> 90 -> 180 deg, then release PWM)
+  logMsg(LOG_INFO, "TEST", "[3/4] Testing Servo Flipper (GPIO " + String(PIN_SERVO) + ": 0 -> 90 -> 180 deg)...");
   if (servoReady) {
-    lcdWriteLines("Test 3/4: Servo ", "180 deg -> 90deg");
-    int testAngles[] = { 180, 90 };
+    lcdWriteLines("Test 3/4: Servo ", "0 -> 90 -> 180  ");
+    int testAngles[] = { 0, 90, 180 };
     for (int a : testAngles) {
       logMsg(LOG_INFO, "TEST", "  Servo -> " + String(a) + " deg");
       writeServoAngle(a, false);
-      delay(800);
+      delay(500);
     }
     releaseServo();
-    logMsg(LOG_INFO, "TEST", "[3/4] Servo 180/90 test COMPLETE and stopped.");
+    logMsg(LOG_INFO, "TEST", "[3/4] Servo 0/90/180 test COMPLETE and stopped.");
   } else {
     logMsg(LOG_ERROR, "TEST", "[3/4] Servo FAIL (LEDC channel not attached).");
     lcdWriteLines("Test 3/4: FAIL  ", "Servo Not Ready ");

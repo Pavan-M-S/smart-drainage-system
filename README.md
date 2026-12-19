@@ -7,7 +7,7 @@ An ESP32-based automated smart drainage cleaning system built with PlatformIO an
 ## How It Works
 
 1. **Power-Up & Self-Check:**
-   When powered on, the ESP32 initializes the buzzer, Red/Green status LEDs, and scans the I2C bus (`GPIO 21` / `22`) to auto-detect the 16x2 LCD (`0x27` or `0x3F`). It displays the welcome screen (`ABPS NANDYAL` → `Smart Drainage System`), attaches the servo flipper (`0°`) and L298N lifting motor on separate LEDC PWM timers so they never interfere, runs an automated **Startup Self-Test** (LEDs & buzzer, 3 ultrasonic pings, servo `180° → 90°` test, and `1 s` full-PWM motor `UP`/`DOWN` pulses with live progress on Serial Monitor and LCD), and then connects to Wi-Fi using the credentials in [include/secrets.h](include/secrets.h) (falling back cleanly to offline mode after `15 s` if Wi-Fi is unavailable).
+   When powered on, the ESP32 initializes the buzzer, Red/Green status LEDs, and scans the I2C bus (`GPIO 21` / `22`) to auto-detect the 16x2 LCD (`0x27` or `0x3F`). It displays the welcome screen (`ABPS NANDYAL` → `Smart Drainage System`), attaches the servo flipper (`0` idle duty) and L298N lifting motor on separate LEDC PWM timers so they never interfere, runs an automated **Startup Self-Test** (LEDs & buzzer, 3 ultrasonic pings, servo `0° → 90° → 180°` test then stop, and `1 s` full-PWM motor `UP`/`DOWN` pulses with live progress on Serial Monitor and LCD), and then connects to Wi-Fi using the credentials in [include/secrets.h](include/secrets.h) (falling back cleanly to offline mode after `15 s` if Wi-Fi is unavailable).
 
 2. **Continuous Drainage Monitoring:**
    While idle, the HC-SR04 ultrasonic sensor is polled via the `NewPing` library every `70 ms` with a non-blocking 3-sample median filter to smooth out noisy spikes. The live distance (`D:...cm`), system status (`ACTIVE` / `OFFLIN` / `MAN-MD`), N20 motor status (`N20:STP/UP/DN`), and servo angle (`Srv:0..180`) are displayed continuously on the 16x2 LCD, the Green LED stays lit, and a `[STAT]` summary is printed to the Serial Monitor every `2 s`.
@@ -38,7 +38,7 @@ An ESP32-based automated smart drainage cleaning system built with PlatformIO an
 
 - **16x2 I2C LCD Display:** Startup welcome screen (`ABPS NANDYAL` → `Smart Drainage System`), initial sensor + N20 + servo status screen, Wi-Fi IP display, auto-detection of `0x27` / `0x3F`, and flicker-free live telemetry (`D: ... ACTIVE` / `N20:STP  Srv:  0`).
 - **Buzzer & Red/Green LEDs:** Non-blocking audio/visual alerts for startup, Wi-Fi status, debris detection, motor lift/lower, servo flip/home, and HTTP/system errors.
-- **Web Dashboard (`Port 9080`):** Trigger a full clean cycle (`UP → FLIP → DOWN`), toggle Auto-Clean mode (`ON`/`OFF`), Emergency Stop, manual Lift Up / Lower Down, PWM speed slider (`100–255`), manual Servo Home/Flip (`0°` / `180°`), non-overlapping `350 ms` telemetry polling, and an on-page command/connection status banner.
+- **Web Dashboard (`Port 9080`):** Trigger a full clean cycle (`UP → FLIP → DOWN`), toggle Auto-Clean mode (`ON`/`OFF`), Emergency Stop, manual Lift Up / Lower Down, PWM speed slider (`100–255`), manual Servo `0°` / `90°` / `180°` & `STOP` (`350 ms` auto-release), non-overlapping `350 ms` telemetry polling, and an on-page command/connection status banner.
 - **Serial Monitor Logging (`115200` baud):** `[INFO]`, `[WARN]`, and `[ERROR]` logs for boot init, I2C bus scan, startup self-test (`TEST`), Wi-Fi state, HTTP requests/errors (`400`/`404`/`409`), sensor transitions, cycle stages, and a `2 s` `[STAT]` summary (showing ultrasonic reading, N20 motor, servo angle, and portal URL).
 - **Offline Fallback:** If Wi-Fi fails to connect within `15 s`, the system continues operating locally with the LCD, ultrasonic auto-cleaning, buzzer, and LEDs.
 
@@ -135,7 +135,8 @@ Once booted, the LCD and Serial Monitor will display the assigned IP address (e.
 | `GET /mode?auto=1\|0` | Enables or disables automatic ultrasonic cycle triggering |
 | `GET /motor?dir=up\|down\|stop` | Manual lift/lower control or emergency stop |
 | `GET /speed?val=0..255` | Sets motor PWM duty cycle |
-| `GET /servo?angle=0..180` | Manual servo angle control when `IDLE` (returns `409` if cycle active) |
+| `GET /servo?angle=0..180` | Manual servo angle control when `IDLE` (`350 ms` auto-release; `409` if busy) |
+| `GET /servo?stop=1` | Immediately stops servo PWM output |
 
 ---
 
