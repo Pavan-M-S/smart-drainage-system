@@ -68,13 +68,14 @@ All events, warnings, and errors are logged with severity levels (`[INFO ]`, `[W
 
 ## Hardware & Wiring Guide
 
-> **Important:** Power all peripherals directly from the **Breadboard Power Supply (`+5V` rail)** rather than drawing power from the ESP32 pins to reduce load on the ESP32 onboard regulator, and ensure all components share a **Common Ground (`GND` rail)**.
+> **Important:** Power the ESP32 and 5V peripherals from the **Breadboard Power Supply (`+5V` rail)**, power the **L298N motor driver from your LiPo battery**, and tie the **LiPo `(-)` / L298N `GND`** to the **Breadboard `GND` rail** so all components share a **Common Ground**.
 
-### Power Distribution (Breadboard Power Supply)
-| Breadboard Rail | Connected Components |
+### Power Distribution (Breadboard 5V + LiPo Battery for L298N)
+| Power Rail | Connected Components |
 |---|---|
-| **Breadboard `+5V` Rail** | ESP32 `VIN` (or USB), L298N (`+12V`/`VMS` & `+5V` logic), Servo `VCC`, HC-SR04 `VCC`, I2C LCD `VCC` |
-| **Breadboard `GND` Rail** | Common `GND` — ESP32, L298N, Servo, HC-SR04, I2C LCD, Buzzer `(-)`, Red & Green LED Cathodes `(-)` |
+| **Breadboard `+5V` Rail** | ESP32 `VIN` (or USB), Servo `VCC`, HC-SR04 `VCC`, I2C LCD `VCC` |
+| **LiPo Battery `(+)`** | L298N `+12V / VMS` terminal |
+| **Common `GND` Rail** | LiPo `(-)` + L298N `GND` + Breadboard `GND` + ESP32 `GND` + Servo `GND` + HC-SR04 `GND` + LCD `GND` + Buzzer `(-)` + LED Cathodes `(-)` |
 
 ### ESP32 Full Pin-by-Pin Wiring Table (`esp32dev`)
 | Component | Component Pin | Connect To | Notes |
@@ -88,9 +89,9 @@ All events, warnings, and errors are logged with severity levels (`[INFO ]`, `[W
 | **Servo Mesh Flipper** | `Signal` (Orange/Yellow) | ESP32 `GPIO 13` | `50 Hz` hardware LEDC PWM (`544–2400 µs`, 14-bit, Ch `0`) |
 | | `VCC` (Red) | Breadboard `+5V` Rail | — |
 | | `GND` (Brown/Black) | Breadboard `GND` Rail | — |
-| **L298N Motor Driver** | `+12V / VMS` | Breadboard `+5V` Rail | Motor supply input |
-| | `+5V` | Breadboard `+5V` Rail | Remove `5V-EN` jumper when feeding `5V` directly |
-| | `GND` | Breadboard `GND` Rail | Common ground |
+| **L298N Motor Driver** | `+12V / VMS` | LiPo Battery `(+)` | Dedicated motor power from LiPo |
+| | `+5V` / `5V-EN` | Keep `5V-EN` jumper ON | Uses L298N onboard 5V regulator; do **not** connect to Breadboard `+5V` |
+| | `GND` | LiPo `(-)` + Breadboard `GND` Rail | Shared common ground |
 | | `ENA` | ESP32 `GPIO 23` | `1000 Hz` PWM on LEDC Ch `4`; remove `ENA` jumper |
 | | `IN1` | ESP32 `GPIO 19` | Motor direction UP |
 | | `IN2` | ESP32 `GPIO 4` | Motor direction DOWN (`GPIO 21` reserved for I2C SDA) |

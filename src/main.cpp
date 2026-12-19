@@ -8,17 +8,17 @@
   - Wi-Fi credentials are stored in "include/secrets.h".
   - Make sure ALL components share a COMMON GROUND (GND).
 
-  1. POWER DISTRIBUTION (Breadboard Power Supply Module - 5V Rail)
-     - Power all components from the Breadboard (+5V & GND rails) instead of
-       drawing power from ESP32 pins to reduce load on the ESP32 regulator.
+  1. POWER DISTRIBUTION (Breadboard 5V Supply + LiPo Battery for L298N)
+     - Power ESP32 & sensors/logic from the Breadboard (+5V & GND rails), and
+       power the L298N motor driver from the LiPo Battery.
      - Breadboard +5V Rail ---> ESP32 VIN (5V) (or power ESP32 via USB)
-     - Breadboard +5V Rail ---> L298N +12V / VMS Terminal
-     - Breadboard +5V Rail ---> L298N +5V Logic Terminal (remove 5V-EN jumper)
      - Breadboard +5V Rail ---> Servo VCC (Red wire)
      - Breadboard +5V Rail ---> HC-SR04 VCC
      - Breadboard +5V Rail ---> I2C LCD VCC
+     - LiPo Battery (+)    ---> L298N +12V / VMS Terminal
+     - LiPo Battery (-)    ---> L298N GND Terminal
+     - L298N GND Terminal  ---> Breadboard GND Rail (CRITICAL: Common Ground!)
      - Breadboard GND Rail ---> ESP32 GND
-     - Breadboard GND Rail ---> L298N GND
      - Breadboard GND Rail ---> Servo GND (Brown or Black wire)
      - Breadboard GND Rail ---> HC-SR04 GND
      - Breadboard GND Rail ---> I2C LCD GND
@@ -26,15 +26,16 @@
      - Breadboard GND Rail ---> Red LED Cathode (-, short leg)
      - Breadboard GND Rail ---> Green LED Cathode (-, short leg)
 
-  2. L298N MOTOR DRIVER & N20 MESH LIFTING MOTOR
+  2. L298N MOTOR DRIVER & N20 MESH LIFTING MOTOR (LiPo Powered)
      - L298N OUT1          ---> N20 Motor Terminal (+)
      - L298N OUT2          ---> N20 Motor Terminal (-)
      - L298N ENA           ---> ESP32 GPIO 23 (remove ENA jumper on L298N)
      - L298N IN1           ---> ESP32 GPIO 19
      - L298N IN2           ---> ESP32 GPIO 4  (GPIO 21 reserved for I2C SDA)
-     - L298N +12V / VMS    ---> Breadboard +5V Rail
-     - L298N +5V           ---> Breadboard +5V Rail (remove 5V-EN jumper)
-     - L298N GND           ---> Breadboard GND Rail
+     - L298N +12V / VMS    ---> LiPo Battery (+)
+     - L298N GND           ---> LiPo Battery (-) AND Breadboard GND Rail
+     - L298N +5V / 5V-EN   ---> Keep 5V-EN jumper ON (L298N regulates its own 5V
+                                logic; do NOT connect L298N +5V to Breadboard +5V)
 
   3. SERVO MESH FLIPPER ARM
      - Servo Signal (Orange/Yellow) ---> ESP32 GPIO 13
