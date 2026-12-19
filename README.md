@@ -76,20 +76,36 @@ All events, warnings, and errors are logged with severity levels (`[INFO ]`, `[W
 | **Breadboard `+5V` Rail** | ESP32 `VIN` (or USB), L298N (`+12V`/`VMS` & `+5V` logic), Servo `VCC`, HC-SR04 `VCC`, I2C LCD `VCC` |
 | **Breadboard `GND` Rail** | Common `GND` — ESP32, L298N, Servo, HC-SR04, I2C LCD, Buzzer `(-)`, Red & Green LED Cathodes `(-)` |
 
-### ESP32 Pinout (`esp32dev`)
-| Component | Pin | ESP32 GPIO | Notes |
+### ESP32 Full Pin-by-Pin Wiring Table (`esp32dev`)
+| Component | Component Pin | Connect To | Notes |
 |---|---|---|---|
-| **HC-SR04 Ultrasonic** | `TRIG` | `GPIO 5` | Trigger output |
-| | `ECHO` | `GPIO 18` | Use a `1k + 2k Ω` voltage divider to step 5V down to 3.3V |
-| **Servo Mesh Flipper** | `Signal` | `GPIO 13` | 50 Hz hardware LEDC PWM (`544–2400 µs`, 14-bit, Timer 0 / Ch 0), boots at `0°` |
-| **L298N Lifting Motor** | `ENA` | `GPIO 23` | 1000 Hz PWM on isolated LEDC Ch 4 (Timer 2); remove ENA jumper |
-| | `IN1` | `GPIO 19` | Motor direction UP |
-| | `IN2` | `GPIO 4` | Motor direction DOWN (`GPIO 21` reserved for I2C SDA) |
-| **16x2 I2C LCD** | `SDA` | `GPIO 21` | Default I2C SDA (`0x27` / `0x3F`) |
-| | `SCL` | `GPIO 22` | Default I2C SCL |
-| **Buzzer** | `(+)` | `GPIO 25` | Active buzzer by default (`BUZZER_PASSIVE = false`) |
-| **Red Status LED** | `Anode (+)` | `GPIO 26` | Connect through a `220–330 Ω` resistor |
-| **Green Status LED** | `Anode (+)` | `GPIO 27` | Connect through a `220–330 Ω` resistor |
+| **ESP32 DevKit** | `VIN` | Breadboard `+5V` Rail | Or power ESP32 via USB |
+| | `GND` | Breadboard `GND` Rail | Must share common ground with all modules |
+| **HC-SR04 Ultrasonic** | `VCC` | Breadboard `+5V` Rail | — |
+| | `GND` | Breadboard `GND` Rail | — |
+| | `TRIG` | ESP32 `GPIO 5` | Trigger output |
+| | `ECHO` | ESP32 `GPIO 18` | Use a `1k + 2k Ω` voltage divider to step `5V` down to `3.3V` |
+| **Servo Mesh Flipper** | `Signal` (Orange/Yellow) | ESP32 `GPIO 13` | `50 Hz` hardware LEDC PWM (`544–2400 µs`, 14-bit, Ch `0`) |
+| | `VCC` (Red) | Breadboard `+5V` Rail | — |
+| | `GND` (Brown/Black) | Breadboard `GND` Rail | — |
+| **L298N Motor Driver** | `+12V / VMS` | Breadboard `+5V` Rail | Motor supply input |
+| | `+5V` | Breadboard `+5V` Rail | Remove `5V-EN` jumper when feeding `5V` directly |
+| | `GND` | Breadboard `GND` Rail | Common ground |
+| | `ENA` | ESP32 `GPIO 23` | `1000 Hz` PWM on LEDC Ch `4`; remove `ENA` jumper |
+| | `IN1` | ESP32 `GPIO 19` | Motor direction UP |
+| | `IN2` | ESP32 `GPIO 4` | Motor direction DOWN (`GPIO 21` reserved for I2C SDA) |
+| | `OUT1` | N20 Motor `(+)` | — |
+| | `OUT2` | N20 Motor `(-)` | — |
+| **16x2 I2C LCD** | `VCC` | Breadboard `+5V` Rail | — |
+| | `GND` | Breadboard `GND` Rail | — |
+| | `SDA` | ESP32 `GPIO 21` | Default I2C SDA (`0x27` / `0x3F`) |
+| | `SCL` | ESP32 `GPIO 22` | Default I2C SCL |
+| **Buzzer** | `(+)` | ESP32 `GPIO 25` | Active buzzer by default (`BUZZER_PASSIVE = false`) |
+| | `(-)` | Breadboard `GND` Rail | — |
+| **Red Status LED** | `Anode (+, long leg)` | ESP32 `GPIO 26` | Connect via a `220–330 Ω` resistor |
+| | `Cathode (-, short leg)` | Breadboard `GND` Rail | — |
+| **Green Status LED** | `Anode (+, long leg)` | ESP32 `GPIO 27` | Connect via a `220–330 Ω` resistor |
+| | `Cathode (-, short leg)` | Breadboard `GND` Rail | — |
 
 All pin numbers are defined in the `USER PIN CONFIGURATION` section of [src/main.cpp](src/main.cpp).
 

@@ -11,33 +11,59 @@
   1. POWER DISTRIBUTION (Breadboard Power Supply Module - 5V Rail)
      - Power all components from the Breadboard (+5V & GND rails) instead of
        drawing power from ESP32 pins to reduce load on the ESP32 regulator.
-     - Breadboard (+5V Rail) ---> * ESP32 VIN (5V) (or power ESP32 via USB)
-                                  * L298N +12V/VMS & +5V (remove 5V-EN jumper if
-                                    feeding regulated 5V directly to +5V logic)
-                                  * Servo VCC, HC-SR04 VCC, I2C LCD VCC (5V)
-     - Breadboard (GND Rail) ---> Common GND (ESP32, L298N, Servo, HC-SR04, LCD,
-                                  Buzzer, Red LED, Green LED)
+     - Breadboard +5V Rail ---> ESP32 VIN (5V) (or power ESP32 via USB)
+     - Breadboard +5V Rail ---> L298N +12V / VMS Terminal
+     - Breadboard +5V Rail ---> L298N +5V Logic Terminal (remove 5V-EN jumper)
+     - Breadboard +5V Rail ---> Servo VCC (Red wire)
+     - Breadboard +5V Rail ---> HC-SR04 VCC
+     - Breadboard +5V Rail ---> I2C LCD VCC
+     - Breadboard GND Rail ---> ESP32 GND
+     - Breadboard GND Rail ---> L298N GND
+     - Breadboard GND Rail ---> Servo GND (Brown or Black wire)
+     - Breadboard GND Rail ---> HC-SR04 GND
+     - Breadboard GND Rail ---> I2C LCD GND
+     - Breadboard GND Rail ---> Buzzer (-)
+     - Breadboard GND Rail ---> Red LED Cathode (-, short leg)
+     - Breadboard GND Rail ---> Green LED Cathode (-, short leg)
 
   2. L298N MOTOR DRIVER & N20 MESH LIFTING MOTOR
-     - L298N OUT1 / OUT2 ---> N20 Motor (+) / (-)
-     - L298N ENA         ---> ESP32 PIN_MOTOR_ENA (GPIO 23 - PWM Speed Control)
-     - L298N IN1 / IN2   ---> ESP32 PIN_MOTOR_IN1 (GPIO 19) / IN2 (GPIO 4)
+     - L298N OUT1          ---> N20 Motor Terminal (+)
+     - L298N OUT2          ---> N20 Motor Terminal (-)
+     - L298N ENA           ---> ESP32 GPIO 23 (remove ENA jumper on L298N)
+     - L298N IN1           ---> ESP32 GPIO 19
+     - L298N IN2           ---> ESP32 GPIO 4  (GPIO 21 reserved for I2C SDA)
+     - L298N +12V / VMS    ---> Breadboard +5V Rail
+     - L298N +5V           ---> Breadboard +5V Rail (remove 5V-EN jumper)
+     - L298N GND           ---> Breadboard GND Rail
 
   3. SERVO MESH FLIPPER ARM
-     - Servo Signal      ---> ESP32 PIN_SERVO (GPIO 13)
-     - Servo VCC / GND   ---> Breadboard +5V / GND Rail
+     - Servo Signal (Orange/Yellow) ---> ESP32 GPIO 13
+     - Servo VCC    (Red)           ---> Breadboard +5V Rail
+     - Servo GND    (Brown/Black)   ---> Breadboard GND Rail
 
   4. HC-SR04 ULTRASONIC SENSOR
-     - HC-SR04 VCC / GND ---> Breadboard +5V / GND Rail
-     - HC-SR04 TRIG/ECHO ---> ESP32 GPIO 5 / GPIO 18 (use 1k+2k divider on ECHO)
+     - HC-SR04 VCC         ---> Breadboard +5V Rail
+     - HC-SR04 GND         ---> Breadboard GND Rail
+     - HC-SR04 TRIG        ---> ESP32 GPIO 5
+     - HC-SR04 ECHO        ---> ESP32 GPIO 18
+       *TIP: Use a 1k + 2k ohm voltage divider on ECHO to step 5V down to 3.3V.
 
   5. 16x2 I2C LCD DISPLAY (PCF8574 BACKPACK)
-     - LCD VCC / GND     ---> Breadboard +5V / GND Rail
-     - LCD SDA / SCL     ---> ESP32 GPIO 21 / GPIO 22
+     - LCD VCC             ---> Breadboard +5V Rail
+     - LCD GND             ---> Breadboard GND Rail
+     - LCD SDA             ---> ESP32 GPIO 21
+     - LCD SCL             ---> ESP32 GPIO 22
 
-  6. BUZZER & STATUS LEDs (RED & GREEN)
-     - Buzzer (+) / (-)  ---> ESP32 GPIO 25 / Breadboard GND (BUZZER_PASSIVE flag)
-     - Red / Green LED + ---> GPIO 26 / GPIO 27 (via 220-330 ohm resistor to GND)
+  6. BUZZER (ALERT SOUNDER)
+     - Buzzer (+)          ---> ESP32 GPIO 25
+     - Buzzer (-)          ---> Breadboard GND Rail
+       *Set BUZZER_PASSIVE to true if using a passive piezo buzzer.
+
+  7. STATUS LEDs (RED & GREEN)
+     - Red LED Anode   (+, long leg, via 220-330 ohm resistor) ---> ESP32 GPIO 26
+     - Red LED Cathode (-, short leg)                           ---> Breadboard GND Rail
+     - Green LED Anode (+, long leg, via 220-330 ohm resistor) ---> ESP32 GPIO 27
+     - Green LED Cathode (-, short leg)                         ---> Breadboard GND Rail
 ================================================================================
 */
 
