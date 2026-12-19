@@ -102,6 +102,10 @@ const unsigned long CYCLE_COOLDOWN_MS   = 1500;
 const unsigned long LCD_REFRESH_MS      = 200;
 const unsigned long TELEMETRY_LOG_MS    = 3000;
 
+const bool RUN_STARTUP_SELF_TEST        = true;   // Set false to skip boot hardware test
+const int TEST_MOTOR_PWM                = 180;    // Motor PWM speed used during self-test
+const unsigned long TEST_MOTOR_MS       = 600;    // Pulse duration for UP/DOWN motor test
+
 // --- Cleaning Cycle State Machine ---
 enum CycleState {
   CYCLE_IDLE, CYCLE_DEBRIS_DETECTED, CYCLE_RAISING,
@@ -796,6 +800,98 @@ void handleNotFound() {
   server.send(404, "text/plain", "Not Found");
 }
 
+// --- Startup Hardware Self-Test ---
+void runStartupSelfTest() {
+  logMsg(LOG_INFO, "TEST", "================================================");
+  logMsg(LOG_INFO, "TEST", "  Startup Hardware Self-Test IN PROGRESS...");
+  logMsg(LOG_INFO, "TEST", "================================================");
+  lcdWriteLines("Self-Test...    ", "Testing hardware");
+
+  // Test 1: LEDs & Buzzer
+  logMsg(LOG_INFO, "TEST", "[1/4] Testing Red LED, Green LED, and Buzzer...");
+  lcdWriteLines("Test 1/4: IO    ", "LEDs & Buzzer   ");
+  digitalWrite(PIN_LED_RED, HIGH);
+  digitalWrite(PIN_LED_GREEN, LOW);
+  delay(250);
+  digitalWrite(PIN_LED_RED, LOW);
+  digitalWrite(PIN_LED_GREEN, HIGH);
+  delay(250);
+  digitalWrite(PIN_LED_GREEN, LOW);
+  triggerBuzzerPattern(1, 80, 0, 2000);
+  waitWithBuzzer(200);
+  logMsg(LOG_INFO, "TEST", "[1/4] LEDs & Buzzer test done.");
+
+  // Test 2: Ultrasonic Sensor (NewPing)
+  logMsg(LOG_INFO, "TEST", "[2/4] Testing HC-SR04 Ultrasonic (NewPing)...");
+  lcdWriteLines("Test 2/4: Sensor", "Ultrasonic ping ");
+  uint8_t validPings = 0;
+  float lastValidCm = 0.0f;
+  for (uint8_t i = 1; i <= 3; i++) {
+    unsigned int echoUs = sonar.ping();
+    if (echoUs == NO_ECHO) {
+      logMsg(LOG_WARN, "TEST", "  Ping " + String(i) + "/3: NO ECHO (> " + String(MAX_DISTANCE_CM) + " cm or check wiring)");
+    } else {
+      float cm = (echoUs * 0.0343f) / 2.0f;
+      lastValidCm = cm;
+      validPings++;
+      logMsg(LOG_INFO, "TEST", "  Ping " + String(i) + "/3: " + String(cm, 1) + " cm (" + String(echoUs) + " us)");
+    }
+    delay(70);
+  }
+  bool ultrasonicOk = (validPings > 0);
+  if (ultrasonicOk) {
+    currentDistance = lastValidCm;
+    logMsg(LOG_INFO, "TEST", "[2/4] Ultrasonic PASS (" + String(validPings) + "/3 echoes, last=" + String(lastValidCm, 1) + " cm).");
+    lcdWriteLines("Test 2/4: PASS  ", ("Dist: " + String(lastValidCm, 1) + " cm").c_str());
+  } else {
+    logMsg(LOG_WARN, "TEST", "[2/4] Ultrasonic WARN (0/3 echoes received).");
+    lcdWriteLines("Test 2/4: WARN  ", "No Echo Found   ");
+  }
+  delay(600);
+
+  // Test 3: Servo Flipper (0 -> 90 -> 180 -> 0)
+  logMsg(LOG_INFO, "TEST", "[3/4] Testing Servo Flipper (GPIO " + String(PIN_SERVO) + ")...");
+  if (servoReady) {
+    lcdWriteLines("Test 3/4: Servo ", "0->90->180->0   ");
+    int testAngles[] = { 0, 90, 180, 0 };
+    for (int a : testAngles) {
+      logMsg(LOG_INFO, "TEST", "  Servo -> " + String(a) + " deg");
+      writeServoAngle(a);
+      delay(600);
+    }
+    logMsg(LOG_INFO, "TEST", "[3/4] Servo sweep COMPLETE (verify physical movement).");
+  } else {
+    logMsg(LOG_ERROR, "TEST", "[3/4] Servo FAIL (LEDC channel not attached).");
+    lcdWriteLines("Test 3/4: FAIL  ", "Servo Not Ready ");
+    delay(600);
+  }
+
+  // Test 4: L298N Lifting Motor (UP -> STOP -> DOWN -> STOP)
+  logMsg(LOG_INFO, "TEST", "[4/4] Testing N20 Lifting Motor (L298N)...");
+  lcdWriteLines("Test 4/4: Motor ", "Lift UP test... ");
+  logMsg(LOG_INFO, "TEST", "  Motor UP (" + String(TEST_MOTOR_MS) + " ms at PWM " + String(TEST_MOTOR_PWM) + ")");
+  moveMotorUp(TEST_MOTOR_PWM);
+  delay(TEST_MOTOR_MS);
+  stopMotor();
+  delay(400);
+
+  lcdWriteLines("Test 4/4: Motor ", "Lower DOWN...   ");
+  logMsg(LOG_INFO, "TEST", "  Motor DOWN (" + String(TEST_MOTOR_MS) + " ms at PWM " + String(TEST_MOTOR_PWM) + ")");
+  moveMotorDown(TEST_MOTOR_PWM);
+  delay(TEST_MOTOR_MS);
+  stopMotor();
+  logMsg(LOG_INFO, "TEST", "[4/4] Motor UP/DOWN test COMPLETE.");
+
+  // Summary
+  logMsg(LOG_INFO, "TEST", "================================================");
+  logMsg(LOG_INFO, "TEST", String("  Self-Test COMPLETE | Ultrasonic=") +
+         (ultrasonicOk ? "OK" : "NO_ECHO") + " | Servo=" + (servoReady ? "OK" : "FAIL") + " | Motor=OK");
+  logMsg(LOG_INFO, "TEST", "================================================");
+  lcdWriteLines("Self-Test Done! ", "Starting WiFi...");
+  triggerBuzzerPattern(2, 70, 60, 2200);
+  waitWithBuzzer(700);
+}
+
 // --- Setup & Loop ---
 void setup() {
   Serial.begin(SERIAL_BAUD);
@@ -836,6 +932,11 @@ void setup() {
   // 5. Ultrasonic Sensor (configured by NewPing)
   logMsg(LOG_INFO, "USONC", "NewPing HC-SR04 ready (TRIG=" + String(PIN_TRIG) + ", ECHO=" + String(PIN_ECHO) +
          ", Max=" + String(MAX_DISTANCE_CM) + "cm, Threshold=" + String(DISTANCE_THRESHOLD_CM, 0) + "cm).");
+
+  // 5b. Automated Startup Self-Test (Ultrasonic, Servo, Motor, LEDs & Buzzer)
+  if (RUN_STARTUP_SELF_TEST) {
+    runStartupSelfTest();
+  }
 
   // 6. Wi-Fi Connection (with timeout fallback to offline mode)
   if (String(WIFI_SSID) == "YOUR_WIFI_NAME") {

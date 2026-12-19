@@ -7,7 +7,7 @@ An ESP32-based automated smart drainage cleaning system built with PlatformIO an
 ## How It Works
 
 1. **Power-Up & Self-Check:**
-   When powered on, the ESP32 initializes the buzzer, Red/Green status LEDs, and scans the I2C bus (`GPIO 21` / `22`) to auto-detect the 16x2 LCD (`0x27` or `0x3F`). It displays the welcome screen (`ABPS NANDYAL` → `Smart Drainage System`), attaches the servo flipper (`0°`) and L298N lifting motor on separate LEDC PWM timers so they never interfere, and connects to Wi-Fi using the credentials in [include/secrets.h](include/secrets.h) (falling back cleanly to offline mode after `15 s` if Wi-Fi is unavailable).
+   When powered on, the ESP32 initializes the buzzer, Red/Green status LEDs, and scans the I2C bus (`GPIO 21` / `22`) to auto-detect the 16x2 LCD (`0x27` or `0x3F`). It displays the welcome screen (`ABPS NANDYAL` → `Smart Drainage System`), attaches the servo flipper (`0°`) and L298N lifting motor on separate LEDC PWM timers so they never interfere, runs an automated **Startup Self-Test** (LEDs & buzzer, 3 ultrasonic pings, servo `0° → 90° → 180° → 0°` sweep, and short motor `UP`/`DOWN` pulses with live progress on Serial Monitor and LCD), and then connects to Wi-Fi using the credentials in [include/secrets.h](include/secrets.h) (falling back cleanly to offline mode after `15 s` if Wi-Fi is unavailable).
 
 2. **Continuous Drainage Monitoring:**
    While idle, the HC-SR04 ultrasonic sensor is polled via the `NewPing` library every `70 ms` with a non-blocking 3-sample median filter to smooth out noisy spikes. The live distance and `"System Active"` status are updated on the LCD without flickering, the Green LED stays lit, and a `[STAT]` health summary is printed to the Serial Monitor every `3 s`.
@@ -164,6 +164,7 @@ Once booted, the LCD and Serial Monitor will display the assigned IP address (e.
 | `FLIP_HOLD_MS` | `1500` | Hold time at `SERVO_FLIP_ANGLE` (`180°`) |
 | `LOWER_DURATION_MS` | `3000` | Duration to lower the mesh (`moveMotorDown`) |
 | `BUZZER_PASSIVE` | `false` | `false` for active buzzer, `true` for passive piezo |
+| `RUN_STARTUP_SELF_TEST` | `true` | Runs ultrasonic, servo, motor, LED & buzzer test on boot |
 | `SERVER_PORT` | `9080` | Web dashboard HTTP port |
 
 ---
