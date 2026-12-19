@@ -100,7 +100,7 @@ const unsigned long SERVO_RETURN_MS     = 1000;
 const unsigned long LOWER_DURATION_MS   = 3000;
 const unsigned long CYCLE_COOLDOWN_MS   = 1500;
 const unsigned long LCD_REFRESH_MS      = 200;
-const unsigned long TELEMETRY_LOG_MS    = 3000;
+const unsigned long TELEMETRY_LOG_MS    = 2000;
 
 const bool RUN_STARTUP_SELF_TEST        = true;   // Set false to skip boot hardware test
 const int TEST_MOTOR_PWM                = 180;    // Motor PWM speed used during self-test
@@ -315,38 +315,40 @@ void showWelcomeScreen() {
   delay(2500);
 }
 
+void renderTelemetryToLCD() {
+  if (!lcdReady) return;
+  char distPart[10];
+  if (currentDistance >= 999.0f) {
+    snprintf(distPart, sizeof(distPart), "D:OUT RNG");
+  } else {
+    snprintf(distPart, sizeof(distPart), "D:%5.1fcm", currentDistance);
+  }
+
+  const char* statusTag = "ACTIVE";
+  if (cycleState == CYCLE_DEBRIS_DETECTED)      statusTag = "DEBRIS";
+  else if (cycleState == CYCLE_RAISING)         statusTag = "RISING";
+  else if (cycleState == CYCLE_FLIPPING)        statusTag = "FLIP! ";
+  else if (cycleState == CYCLE_SERVO_HOME)      statusTag = "HOMING";
+  else if (cycleState == CYCLE_LOWERING)        statusTag = "LOWER ";
+  else if (cycleState == CYCLE_COMPLETE)        statusTag = "DONE! ";
+  else if (motorState != "stop")                statusTag = "MANUAL";
+  else if (!autoCleanEnabled)                   statusTag = "MAN-MD";
+  else if (!wifiConnected)                      statusTag = "OFFLIN";
+
+  const char* n20Tag = (motorState == "up") ? "UP " : ((motorState == "down") ? "DN " : "STP");
+
+  char line0[17], line1[17];
+  snprintf(line0, sizeof(line0), "%-9.9s %-6.6s", distPart, statusTag);
+  snprintf(line1, sizeof(line1), "N20:%-3.3s  Srv:%3d", n20Tag, currentServoAngle);
+  lcdWriteLines(line0, line1);
+}
+
 void updateLCD() {
   if (!lcdReady) return;
   unsigned long now = millis();
   if (now - lastLcdUpdate < LCD_REFRESH_MS) return;
   lastLcdUpdate = now;
-
-  char line0[17], line1[17];
-  if (cycleState == CYCLE_DEBRIS_DETECTED) {
-    snprintf(line0, sizeof(line0), "Debris Detected!");
-    if (currentDistance >= 999.0f) snprintf(line1, sizeof(line1), "Manual Trigger  ");
-    else snprintf(line1, sizeof(line1), "Dist: %5.1f cm  ", currentDistance);
-  } else if (cycleState == CYCLE_COMPLETE) {
-    snprintf(line0, sizeof(line0), "Cycle Complete! ");
-    snprintf(line1, sizeof(line1), "Mesh Ready      ");
-  } else if (cycleState != CYCLE_IDLE) {
-    const char* msg = (cycleState == CYCLE_RAISING)    ? "Rising up...    " :
-                      (cycleState == CYCLE_FLIPPING)   ? "Flipping mesh   " :
-                      (cycleState == CYCLE_SERVO_HOME) ? "Homing servo... " : "Lowering mesh   ";
-    snprintf(line0, sizeof(line0), "Status:         ");
-    snprintf(line1, sizeof(line1), "%s", msg);
-  } else {
-    if (motorState != "stop") {
-      snprintf(line0, sizeof(line0), "Manual M:%-4s%3d", (motorState == "up") ? "UP" : "DOWN", currentSpeed);
-    } else if (!autoCleanEnabled) {
-      snprintf(line0, sizeof(line0), "Manual Mode     ");
-    } else {
-      snprintf(line0, sizeof(line0), wifiConnected ? "System Active   " : "Sys Active OFFLN");
-    }
-    if (currentDistance >= 999.0f) snprintf(line1, sizeof(line1), "Dist: OUT RNG   ");
-    else snprintf(line1, sizeof(line1), "Dist: %5.1f cm  ", currentDistance);
-  }
-  lcdWriteLines(line0, line1);
+  renderTelemetryToLCD();
 }
 
 // --- L298N & N20 Mesh Lifting Motor Helpers ---
@@ -565,17 +567,21 @@ String getPortalUrl() {
   return "http://" + WiFi.localIP().toString() + (SERVER_PORT != 80 ? (":" + String(SERVER_PORT)) : "") + "/";
 }
 
+void logTelemetrySnapshot() {
+  String distStr = (currentDistance >= 999.0f) ? "OUT_OF_RANGE" : (String(currentDistance, 1) + "cm");
+  String n20Str = motorState;
+  n20Str.toUpperCase();
+  logMsg(LOG_INFO, "STAT",
+    "Ultrasonic=" + distStr + " | N20_Motor=" + n20Str + " (PWM=" + String(currentSpeed) + ")" +
+    " | Servo=" + String(currentServoAngle) + "deg | Cycle=" + String(cycleStateName(cycleState)) +
+    " | Auto=" + String(autoCleanEnabled ? "ON" : "OFF") + " | Portal=" + getPortalUrl());
+}
+
 void updatePeriodicTelemetryLog() {
   unsigned long now = millis();
   if (now - lastTelemetryLog < TELEMETRY_LOG_MS) return;
   lastTelemetryLog = now;
-
-  String distStr = (currentDistance >= 999.0f) ? "OUT_OF_RANGE" : (String(currentDistance, 1) + "cm");
-  logMsg(LOG_INFO, "STAT",
-    "Cycle=" + String(cycleStateName(cycleState)) + " | Dist=" + distStr +
-    " | Motor=" + motorState + " | Speed=" + String(currentSpeed) +
-    " | Servo=" + String(currentServoAngle) + "deg | Auto=" + String(autoCleanEnabled ? "ON" : "OFF") +
-    " | Portal=" + getPortalUrl());
+  logTelemetrySnapshot();
 }
 
 // --- Dark-Mode Web Dashboard (HTML) ---
@@ -933,6 +939,13 @@ void setup() {
   logMsg(LOG_INFO, "USONC", "NewPing HC-SR04 ready (TRIG=" + String(PIN_TRIG) + ", ECHO=" + String(PIN_ECHO) +
          ", Max=" + String(MAX_DISTANCE_CM) + "cm, Threshold=" + String(DISTANCE_THRESHOLD_CM, 0) + "cm).");
 
+  // Show initial ultrasonic + N20 + servo status right after welcome screen
+  unsigned int initPingUs = sonar.ping();
+  currentDistance = (initPingUs == NO_ECHO) ? 999.0f : ((initPingUs * 0.0343f) / 2.0f);
+  renderTelemetryToLCD();
+  logTelemetrySnapshot();
+  delay(1500);
+
   // 5b. Automated Startup Self-Test (Ultrasonic, Servo, Motor, LEDs & Buzzer)
   if (RUN_STARTUP_SELF_TEST) {
     runStartupSelfTest();
@@ -987,6 +1000,8 @@ void setup() {
   server.begin();
   logMsg(LOG_INFO, "WEB", "HTTP WebServer started on port " + String(SERVER_PORT) + ". Portal Link: " + getPortalUrl());
   logMsg(LOG_INFO, "BOOT", "System Active.");
+  renderTelemetryToLCD();
+  logTelemetrySnapshot();
 }
 
 void loop() {

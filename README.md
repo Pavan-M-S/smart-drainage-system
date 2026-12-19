@@ -10,7 +10,7 @@ An ESP32-based automated smart drainage cleaning system built with PlatformIO an
    When powered on, the ESP32 initializes the buzzer, Red/Green status LEDs, and scans the I2C bus (`GPIO 21` / `22`) to auto-detect the 16x2 LCD (`0x27` or `0x3F`). It displays the welcome screen (`ABPS NANDYAL` → `Smart Drainage System`), attaches the servo flipper (`0°`) and L298N lifting motor on separate LEDC PWM timers so they never interfere, runs an automated **Startup Self-Test** (LEDs & buzzer, 3 ultrasonic pings, servo `0° → 90° → 180° → 0°` sweep, and short motor `UP`/`DOWN` pulses with live progress on Serial Monitor and LCD), and then connects to Wi-Fi using the credentials in [include/secrets.h](include/secrets.h) (falling back cleanly to offline mode after `15 s` if Wi-Fi is unavailable).
 
 2. **Continuous Drainage Monitoring:**
-   While idle, the HC-SR04 ultrasonic sensor is polled via the `NewPing` library every `70 ms` with a non-blocking 3-sample median filter to smooth out noisy spikes. The live distance and `"System Active"` status are updated on the LCD without flickering, the Green LED stays lit, and a `[STAT]` health summary is printed to the Serial Monitor every `3 s`.
+   While idle, the HC-SR04 ultrasonic sensor is polled via the `NewPing` library every `70 ms` with a non-blocking 3-sample median filter to smooth out noisy spikes. The live distance (`D:...cm`), system status (`ACTIVE` / `OFFLIN` / `MAN-MD`), N20 motor status (`N20:STP/UP/DN`), and servo angle (`Srv:0..180`) are displayed continuously on the 16x2 LCD, the Green LED stays lit, and a `[STAT]` summary is printed to the Serial Monitor every `2 s`.
 
 3. **Automatic Debris Removal:**
    As soon as floating/solid debris comes within `15 cm` for `2` consecutive readings (filtering out single noisy spikes), the ESP32 triggers the automated cleaning sequence:
@@ -36,10 +36,10 @@ An ESP32-based automated smart drainage cleaning system built with PlatformIO an
 
 ## Features
 
-- **16x2 I2C LCD Display:** Startup welcome screen (`ABPS NANDYAL` → `Smart Drainage System`), Wi-Fi IP display, auto-detection of `0x27` / `0x3F`, and flicker-free live stage & distance updates.
+- **16x2 I2C LCD Display:** Startup welcome screen (`ABPS NANDYAL` → `Smart Drainage System`), initial sensor + N20 + servo status screen, Wi-Fi IP display, auto-detection of `0x27` / `0x3F`, and flicker-free live telemetry (`D: ... ACTIVE` / `N20:STP  Srv:  0`).
 - **Buzzer & Red/Green LEDs:** Non-blocking audio/visual alerts for startup, Wi-Fi status, debris detection, motor lift/lower, servo flip/home, and HTTP/system errors.
 - **Web Dashboard (`Port 9080`):** Trigger a full clean cycle (`UP → FLIP → DOWN`), toggle Auto-Clean mode (`ON`/`OFF`), Emergency Stop, manual Lift Up / Lower Down, PWM speed slider (`100–255`), manual Servo Home/Flip (`0°` / `180°`), non-overlapping `350 ms` telemetry polling, and an on-page command/connection status banner.
-- **Serial Monitor Logging (`115200` baud):** `[INFO]`, `[WARN]`, and `[ERROR]` logs for boot init, I2C bus scan, Wi-Fi state, HTTP requests/errors (`400`/`404`/`409`), sensor transitions, cycle stages, and a `3 s` `[STAT]` summary.
+- **Serial Monitor Logging (`115200` baud):** `[INFO]`, `[WARN]`, and `[ERROR]` logs for boot init, I2C bus scan, startup self-test (`TEST`), Wi-Fi state, HTTP requests/errors (`400`/`404`/`409`), sensor transitions, cycle stages, and a `2 s` `[STAT]` summary (showing ultrasonic reading, N20 motor, servo angle, and portal URL).
 - **Offline Fallback:** If Wi-Fi fails to connect within `15 s`, the system continues operating locally with the LCD, ultrasonic auto-cleaning, buzzer, and LEDs.
 
 ---
@@ -61,8 +61,8 @@ An ESP32-based automated smart drainage cleaning system built with PlatformIO an
 ## Serial Monitor Logging (`115200` Baud)
 
 All events, warnings, and errors are logged with severity levels (`[INFO ]`, `[WARN ]`, `[ERROR]`) and module tags:
-- **Tags:** `BOOT`, `IO`, `I2C`, `LCD`, `MOTOR`, `USONC`, `SERVO`, `WIFI`, `WEB`, `HTTP`, `CYCLE`, `MODE`, `SPEED`, `STAT`
-- **Periodic Telemetry (`STAT`):** Printed every `3 s` with current cycle stage, distance, motor state, PWM speed, servo angle, auto mode, and Wi-Fi status.
+- **Tags:** `BOOT`, `IO`, `I2C`, `LCD`, `TEST`, `MOTOR`, `USONC`, `SERVO`, `WIFI`, `WEB`, `HTTP`, `CYCLE`, `MODE`, `SPEED`, `STAT`
+- **Periodic Telemetry (`STAT`):** Printed every `2 s` (and right after welcome screen & boot) with ultrasonic distance, N20 motor state & PWM speed, servo angle, cycle stage, auto mode, and portal URL.
 
 ---
 
